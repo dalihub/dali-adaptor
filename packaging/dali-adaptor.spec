@@ -77,6 +77,9 @@ Requires:       glslang
 %endif
 
 BuildRequires:  pkgconfig(libtzplatform-config)
+%if "%{?_toolchain}" == "clang"
+BuildRequires:  pkgconfig(tizen-extension-client)
+%endif
 
 # if 'mv_prj' is defined, this build targets the robot profile.
 %if "%{mv_prj}" != "1"
