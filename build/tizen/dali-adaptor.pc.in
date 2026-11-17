@@ -3,6 +3,7 @@ exec_prefix=@EXEC_PREFIX@
 apiversion=@DALI_ADAPTOR_VERSION@
 libdir=@LIB_DIR@
 includedir=@DEV_INCLUDE_PATH@
+query_interface_manifest=${prefix}/share/@name@/query-interfaces.json
 
 Name: dali-adaptor
 Description: DALi adaptor using ecore

@@ -69,3 +69,5 @@ dali-adaptor.files
 dali-adaptor.includes
 tags
 _build/
+# Generated query interfaces belong to the build tree.
+/build/tizen/query-interfaces/
