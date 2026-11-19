@@ -317,3 +317,65 @@ int UtcDaliEntityDataPresentationValidationP(void)
 
   END_TEST;
 }
+
+int UtcDaliEntityDataScreenSummaryP(void)
+{
+  TestApplication application;
+
+  // A visible Actor annotated as the screen summary provides its entityInfo
+  // as the summary text.
+  Actor root    = Actor::New();
+  Actor content = Actor::New();
+  content.SetAnnotation("mail.list", "Tizen.Entity.ScreenSummary", "Mail list with 3 unread mails");
+  root.Add(content);
+  application.GetScene().Add(root);
+  application.SendNotification();
+  application.Render();
+
+  Internal::Adaptor::EntityDataService service;
+  std::string summary;
+  DALI_TEST_CHECK(service.GetScreenSummary(root, summary));
+  DALI_TEST_EQUALS(summary, "Mail list with 3 unread mails", TEST_LOCATION);
+
+  // A later visible match wins over an earlier hidden one.
+  root.Remove(content);
+  Actor hiddenContainer = Actor::New();
+  hiddenContainer.SetProperty(Actor::Property::VISIBLE, false);
+  Actor hidden = Actor::New();
+  hidden.SetAnnotation("stale.screen", "Tizen.Entity.ScreenSummary", "Hidden summary");
+  hiddenContainer.Add(hidden);
+  Actor visible = Actor::New();
+  visible.SetAnnotation("current.screen", "Tizen.Entity.ScreenSummary", "Visible summary");
+  root.Add(hiddenContainer);
+  root.Add(visible);
+  application.SendNotification();
+  application.Render();
+
+  DALI_TEST_CHECK(service.GetScreenSummary(root, summary));
+  DALI_TEST_EQUALS(summary, "Visible summary", TEST_LOCATION);
+
+  // When no visible match exists, the hidden annotation is used as fallback.
+  DALI_TEST_CHECK(service.GetScreenSummary(hiddenContainer, summary));
+  DALI_TEST_EQUALS(summary, "Hidden summary", TEST_LOCATION);
+
+  // An annotation of another entity type is not a summary.
+  Actor other = Actor::New();
+  other.SetAnnotation("living-room.light", "Tizen.Entity.Switch", "Not a summary");
+  application.GetScene().Add(other);
+  application.SendNotification();
+  application.Render();
+
+  DALI_TEST_CHECK(!service.GetScreenSummary(other, summary));
+  DALI_TEST_EQUALS(summary, "", TEST_LOCATION);
+
+  Actor bare = Actor::New();
+  application.GetScene().Add(bare);
+  application.SendNotification();
+  application.Render();
+
+  std::string none = "stale";
+  DALI_TEST_CHECK(!service.GetScreenSummary(bare, none));
+  DALI_TEST_EQUALS(none, "", TEST_LOCATION);
+
+  END_TEST;
+}
