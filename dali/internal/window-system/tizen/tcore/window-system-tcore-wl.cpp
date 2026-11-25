@@ -24,6 +24,8 @@
 #include <dali/internal/system/tizen/tizen-dlog.h>
 #include <tizen_core_wl.h>
 
+#include <cstdlib>
+#include <memory>
 #include <vector>
 
 // INTERNAL INCLUDES
@@ -68,18 +70,16 @@ namespace
  */
 static bool FetchPreferredScreenSize(int32_t& width, int32_t& height)
 {
-  tizen_core_wl_display_h display     = nullptr;
-  bool                    ownsDisplay = false;
-
-  // tizen-core-wl allows only one connection per process. If AppCoreUiBase
-  // (or any other component) already connected to the compositor, display_connect()
-  // reuses the cached connection instead of creating a new Wayland connection.
-  if(!TcoreWlAcquireDisplay(&display))
+  // Take a reference on the process-wide display handle. It is created and
+  // connected only once and shared with every window in this process. The
+  // reference is released when this function returns.
+  TcoreWlDisplayReference displayReference;
+  if(!displayReference)
   {
     DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "FetchPreferredScreenSize() but display connect failed", DALI_LOG_FORMAT_PREFIX_ARGS);
     return false;
   }
-  ownsDisplay = true;
+  tizen_core_wl_display_h display = displayReference.Get();
 
   bool result = false;
   START_DURATION_CHECK();
@@ -137,40 +137,25 @@ static bool FetchPreferredScreenSize(int32_t& width, int32_t& height)
 
   DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "FetchPreferredScreenSize() for display(%p) return %d x %d", DALI_LOG_FORMAT_PREFIX_ARGS, static_cast<void*>(display), width, height);
 
-  if(ownsDisplay)
-  {
-    tizen_core_wl_display_disconnect(display);
-    tizen_core_wl_display_destroy(display);
-  }
   return result;
 }
 
-static void ReleaseDisplay(tizen_core_wl_display_h display, bool ownsDisplay)
+/**
+ * @brief Gets the default seat of the shared display.
+ * The seat is usable while @p display keeps its reference.
+ */
+static bool GetDefaultSeat(const TcoreWlDisplayReference& display, tizen_core_wl_seat_h& seat)
 {
-  if(ownsDisplay)
-  {
-    tizen_core_wl_display_disconnect(display);
-    tizen_core_wl_display_destroy(display);
-  }
-}
+  seat = nullptr;
 
-static bool GetDefaultSeat(tizen_core_wl_display_h& display, tizen_core_wl_seat_h& seat, bool& ownsDisplay)
-{
-  display     = nullptr;
-  seat        = nullptr;
-  ownsDisplay = false;
-
-  if(!TcoreWlAcquireDisplay(&display))
+  if(!display)
   {
     return false;
   }
-  ownsDisplay = true;
 
-  if(tizen_core_wl_display_get_default_seat(display, &seat) != TIZEN_CORE_WL_ERROR_NONE || !seat)
+  if(tizen_core_wl_display_get_default_seat(display.Get(), &seat) != TIZEN_CORE_WL_ERROR_NONE || !seat)
   {
-    ReleaseDisplay(display, ownsDisplay);
-    display     = nullptr;
-    ownsDisplay = false;
+    seat = nullptr;
     return false;
   }
 
@@ -215,6 +200,7 @@ public:
     if(mTcoreDisplay)
     {
       TcoreWlReleaseDisplay(mTcoreDisplay);
+      mTcoreDisplay = nullptr;
     }
     DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "tizen_core_wl_shutdown()", DALI_LOG_FORMAT_PREFIX_ARGS);
     tizen_core_wl_shutdown();
@@ -255,20 +241,21 @@ public:
   {
     if(mScreenList.empty())
     {
-      tizen_core_wl_display_h display     = nullptr;
-      bool                    ownsDisplay = false;
-
-      if(!TcoreWlAcquireDisplay(&display))
+      // Building the list allocates (std::string, std::vector growth), so the
+      // display reference and the buffers handed out by tizen-core-wl are held
+      // by scope guards: they are given back even if an allocation throws.
+      TcoreWlDisplayReference display;
+      if(!display)
       {
         DALI_TIZEN_DLOG(DLOG_ERROR, DALI_LOG_FORMAT_PREFIX "Fail to connect tizen-core-wl display", DALI_LOG_FORMAT_PREFIX_ARGS);
         return mScreenList;
       }
-      ownsDisplay = true;
 
       START_DURATION_CHECK();
       tizen_core_wl_screen_h* screens  = nullptr;
       int                     num_list = 0;
-      int err      = tizen_core_wl_display_get_screen_list(display, &screens, &num_list);
+      int err      = tizen_core_wl_display_get_screen_list(display.Get(), &screens, &num_list);
+      std::unique_ptr<tizen_core_wl_screen_h, decltype(&free)> screensGuard(screens, &free);
       FINISH_DURATION_CHECK("tizen_core_wl_display_get_screen_list");
       DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "try to get Screens Information: %p, num=%d", DALI_LOG_FORMAT_PREFIX_ARGS, static_cast<void*>(screens), num_list);
       if(err == TIZEN_CORE_WL_ERROR_NONE && screens && num_list > 0)
@@ -287,21 +274,16 @@ public:
           }
           // Use the server's screen name: WindowBaseTcoreWl::SetScreen() matches against tizen_core_wl_screen_get_name().
           char* name = nullptr;
-          if(tizen_core_wl_screen_get_name(screens[i], &name) != TIZEN_CORE_WL_ERROR_NONE || !name)
+          const int nameError = tizen_core_wl_screen_get_name(screens[i], &name);
+          std::unique_ptr<char, decltype(&free)> nameGuard(name, &free);
+          if(nameError != TIZEN_CORE_WL_ERROR_NONE || !name)
           {
             DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "screen[%d] name is empty", DALI_LOG_FORMAT_PREFIX_ARGS, i);
-            free(name);
             continue;
           }
           DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "Get screen[%d] name: %s size(%d x %d)", DALI_LOG_FORMAT_PREFIX_ARGS, i, name, w, h);
           mScreenList.push_back(Dali::ScreenInformation{std::string(name), w, h});
-          free(name);
         }
-        free(screens);
-      }
-      if(ownsDisplay)
-      {
-        TcoreWlReleaseDisplay(display);
       }
     }
     DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "Update Screen List:%zu", DALI_LOG_FORMAT_PREFIX_ARGS, mScreenList.size());
@@ -310,30 +292,25 @@ public:
 
   bool SetKeyboardRepeatInfo(float rate, float delay) override
   {
-    tizen_core_wl_display_h display     = nullptr;
-    tizen_core_wl_seat_h    seat        = nullptr;
-    bool                    ownsDisplay = false;
-    if(!GetDefaultSeat(display, seat, ownsDisplay))
+    TcoreWlDisplayReference display;
+    tizen_core_wl_seat_h    seat = nullptr;
+    if(!GetDefaultSeat(display, seat))
     {
       return false;
     }
-    bool ret = tizen_core_wl_seat_set_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_DEFAULT, static_cast<double>(rate), static_cast<double>(delay)) == TIZEN_CORE_WL_ERROR_NONE;
-    ReleaseDisplay(display, ownsDisplay);
-    return ret;
+    return tizen_core_wl_seat_set_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_DEFAULT, static_cast<double>(rate), static_cast<double>(delay)) == TIZEN_CORE_WL_ERROR_NONE;
   }
 
   bool GetKeyboardRepeatInfo(float& rate, float& delay) override
   {
-    tizen_core_wl_display_h display     = nullptr;
-    tizen_core_wl_seat_h    seat        = nullptr;
-    bool                    ownsDisplay = false;
-    if(!GetDefaultSeat(display, seat, ownsDisplay))
+    TcoreWlDisplayReference display;
+    tizen_core_wl_seat_h    seat = nullptr;
+    if(!GetDefaultSeat(display, seat))
     {
       return false;
     }
     double rateVal = 0.0, delayVal = 0.0;
     bool   ret = tizen_core_wl_seat_get_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_DEFAULT, &rateVal, &delayVal) == TIZEN_CORE_WL_ERROR_NONE;
-    ReleaseDisplay(display, ownsDisplay);
     rate  = static_cast<float>(rateVal);
     delay = static_cast<float>(delayVal);
     return ret;
@@ -341,30 +318,25 @@ public:
 
   bool SetKeyboardHorizontalRepeatInfo(float rate, float delay) override
   {
-    tizen_core_wl_display_h display     = nullptr;
-    tizen_core_wl_seat_h    seat        = nullptr;
-    bool                    ownsDisplay = false;
-    if(!GetDefaultSeat(display, seat, ownsDisplay))
+    TcoreWlDisplayReference display;
+    tizen_core_wl_seat_h    seat = nullptr;
+    if(!GetDefaultSeat(display, seat))
     {
       return false;
     }
-    bool ret = tizen_core_wl_seat_set_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_HORIZONTAL, static_cast<double>(rate), static_cast<double>(delay)) == TIZEN_CORE_WL_ERROR_NONE;
-    ReleaseDisplay(display, ownsDisplay);
-    return ret;
+    return tizen_core_wl_seat_set_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_HORIZONTAL, static_cast<double>(rate), static_cast<double>(delay)) == TIZEN_CORE_WL_ERROR_NONE;
   }
 
   bool GetKeyboardHorizontalRepeatInfo(float& rate, float& delay) override
   {
-    tizen_core_wl_display_h display     = nullptr;
-    tizen_core_wl_seat_h    seat        = nullptr;
-    bool                    ownsDisplay = false;
-    if(!GetDefaultSeat(display, seat, ownsDisplay))
+    TcoreWlDisplayReference display;
+    tizen_core_wl_seat_h    seat = nullptr;
+    if(!GetDefaultSeat(display, seat))
     {
       return false;
     }
     double rateVal = 0.0, delayVal = 0.0;
     bool   ret = tizen_core_wl_seat_get_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_HORIZONTAL, &rateVal, &delayVal) == TIZEN_CORE_WL_ERROR_NONE;
-    ReleaseDisplay(display, ownsDisplay);
     rate  = static_cast<float>(rateVal);
     delay = static_cast<float>(delayVal);
     return ret;
@@ -372,30 +344,25 @@ public:
 
   bool SetKeyboardVerticalRepeatInfo(float rate, float delay) override
   {
-    tizen_core_wl_display_h display     = nullptr;
-    tizen_core_wl_seat_h    seat        = nullptr;
-    bool                    ownsDisplay = false;
-    if(!GetDefaultSeat(display, seat, ownsDisplay))
+    TcoreWlDisplayReference display;
+    tizen_core_wl_seat_h    seat = nullptr;
+    if(!GetDefaultSeat(display, seat))
     {
       return false;
     }
-    bool ret = tizen_core_wl_seat_set_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_VERTICAL, static_cast<double>(rate), static_cast<double>(delay)) == TIZEN_CORE_WL_ERROR_NONE;
-    ReleaseDisplay(display, ownsDisplay);
-    return ret;
+    return tizen_core_wl_seat_set_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_VERTICAL, static_cast<double>(rate), static_cast<double>(delay)) == TIZEN_CORE_WL_ERROR_NONE;
   }
 
   bool GetKeyboardVerticalRepeatInfo(float& rate, float& delay) override
   {
-    tizen_core_wl_display_h display     = nullptr;
-    tizen_core_wl_seat_h    seat        = nullptr;
-    bool                    ownsDisplay = false;
-    if(!GetDefaultSeat(display, seat, ownsDisplay))
+    TcoreWlDisplayReference display;
+    tizen_core_wl_seat_h    seat = nullptr;
+    if(!GetDefaultSeat(display, seat))
     {
       return false;
     }
     double rateVal = 0.0, delayVal = 0.0;
     bool   ret = tizen_core_wl_seat_get_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_VERTICAL, &rateVal, &delayVal) == TIZEN_CORE_WL_ERROR_NONE;
-    ReleaseDisplay(display, ownsDisplay);
     rate  = static_cast<float>(rateVal);
     delay = static_cast<float>(delayVal);
     return ret;
