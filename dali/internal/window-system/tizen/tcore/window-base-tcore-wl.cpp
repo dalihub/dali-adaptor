@@ -18,6 +18,7 @@
 // C style cast suppression
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wold-style-cast"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 
 // CLASS HEADER
 #include <dali/internal/window-system/tizen/tcore/window-base-tcore-wl.h>
@@ -164,6 +165,37 @@ void GetMouseData(tizen_core_wl_event_input_base_h ev, int* x, int* y, unsigned 
   {
     int ret = tizen_core_wl_event_mouse_button_get_modifiers(ev, modifiers);
     DALI_LOG_RELEASE_INFO("GetMouseData::mouse_button_get_modifiers ret=%d modifiers=%u\n", ret, *modifiers);
+  }
+}
+
+/**
+ * @brief Gets the position and modifiers from a mouse in or out event.
+ * @note The mouse in / out event is not a mouse button event, so the mouse_io accessors should be used.
+ *       (The mouse_button accessors return TIZEN_CORE_WL_ERROR_INVALID_PARAMETER and the position is not filled.)
+ */
+void GetMouseInOutData(tizen_core_wl_event_input_base_h ev, int* x, int* y, unsigned int* modifiers)
+{
+  int tmpX = 0, tmpY = 0;
+  int ret  = tizen_core_wl_event_mouse_io_get_position(ev, &tmpX, &tmpY);
+  if(ret != TIZEN_CORE_WL_ERROR_NONE)
+  {
+    DALI_LOG_ERROR("GetMouseInOutData::mouse_io_get_position failed. ret=%d\n", ret);
+  }
+  if(x)
+  {
+    *x = tmpX;
+  }
+  if(y)
+  {
+    *y = tmpY;
+  }
+  if(modifiers)
+  {
+    ret = tizen_core_wl_event_mouse_io_get_modifiers(ev, modifiers);
+    if(ret != TIZEN_CORE_WL_ERROR_NONE)
+    {
+      DALI_LOG_ERROR("GetMouseInOutData::mouse_io_get_modifiers failed. ret=%d\n", ret);
+    }
   }
 }
 
@@ -942,15 +974,12 @@ WindowBaseTcoreWl::~WindowBaseTcoreWl()
   // Tizen Core WL keeps a pointer to the keygrab list, so unset it while the list and the window are alive.
   ApplyKeyGrabs(KeyGrabs());
 
-  if(mOwnSurface)
+  // The input region is owned by the display but referenced by the window.
+  // Detach it before destroying either object so tizen-core-wl does not walk
+  // a region while the window is being torn down.
+  if(mTcoreWindow && mTcoreDisplay && mDisplayRegion)
   {
-    if(mTcoreWindow)
-    {
-      DALI_LOG_RELEASE_INFO("tizen_core_wl_window_destroy %p\n",
-                            static_cast<void*>(mTcoreWindow));
-      tizen_core_wl_window_destroy(mTcoreWindow);
-      mTcoreWindow = nullptr;
-    }
+    tizen_core_wl_window_set_input_region(mTcoreWindow, nullptr);
   }
 
   if(mTcoreDisplay && mDisplayRegion)
@@ -959,6 +988,26 @@ WindowBaseTcoreWl::~WindowBaseTcoreWl()
                           static_cast<void*>(mDisplayRegion));
     tizen_core_wl_display_destroy_region(mTcoreDisplay, mDisplayRegion);
     mDisplayRegion = nullptr;
+  }
+
+  if(mOwnSurface)
+  {
+    if(mTcoreWindow)
+    {
+      if(mTcoreDisplay)
+      {
+        DALI_LOG_RELEASE_INFO("tizen_core_wl_window_destroy %p\n",
+                              static_cast<void*>(mTcoreWindow));
+        tizen_core_wl_window_destroy(mTcoreWindow);
+      }
+      else
+      {
+        // A display that has already been released makes the native window
+        // handle unusable. Do not pass the stale handle into tizen-core-wl.
+        DALI_LOG_RELEASE_INFO("skip tizen_core_wl_window_destroy: display is null\n");
+      }
+      mTcoreWindow = nullptr;
+    }
   }
 
   if(mTcoreDisplay)
@@ -1025,10 +1074,10 @@ void WindowBaseTcoreWl::Initialize(PositionSize positionSize, Any surface, bool 
   if(mTcoreWindow)
   {
     DALI_LOG_RELEASE_INFO("[2] window valid, get wl_surface winId next\n");
-    struct wl_surface* surface = nullptr;
-    if(tizen_core_wl_window_private_get_wl_surface(mTcoreWindow, &surface) == TIZEN_CORE_WL_ERROR_NONE)
+    struct wl_surface* wlSurface = nullptr;
+    if(tizen_core_wl_window_private_get_wl_surface(mTcoreWindow, &wlSurface) == TIZEN_CORE_WL_ERROR_NONE)
     {
-      mWlSurface = surface;
+      mWlSurface = wlSurface;
       DALI_LOG_RELEASE_INFO("[2] wl_surface=%p\n", static_cast<void*>(mWlSurface));
     }
     else
@@ -1816,7 +1865,7 @@ void WindowBaseTcoreWl::OnMouseInOut(void* data, int type, void* event)
   {
     DALI_TRACE_SCOPE(gTraceFilter, "DALI_ON_MOUSE_IN_OUT");
 
-    tizen_core_wl_event_type_e      type;
+    tizen_core_wl_event_type_e      eventType;
     int                             x = 0, y = 0;
     unsigned int                    timestamp = 0, modifiers = 0;
     char*                           dev  = nullptr;
@@ -1826,14 +1875,14 @@ void WindowBaseTcoreWl::OnMouseInOut(void* data, int type, void* event)
     Device::Class::Type             deviceClass;
     Device::Subclass::Type          deviceSubclass;
 
-    GetBaseData(ev, &type, &timestamp, &dev);
+    GetBaseData(ev, &eventType, &timestamp, &dev);
     GetDeviceInfo(mTcoreDisplay, dev, &name, &tizenClass, &tizenSubclass);
-    GetMouseData(ev, &x, &y, nullptr, nullptr, &modifiers, false);
+    GetMouseInOutData(ev, &x, &y, &modifiers);
     GetDeviceClass(tizenClass, deviceClass);
     GetDeviceSubclass(tizenSubclass, deviceSubclass);
     Dali::String deviceName(name);
 
-    Dali::MouseInOutEvent::Type action = (type == TIZEN_CORE_WL_EVENT_MOUSE_IN ? Dali::MouseInOutEvent::Type::IN : Dali::MouseInOutEvent::Type::OUT);
+    Dali::MouseInOutEvent::Type action = (eventType == TIZEN_CORE_WL_EVENT_MOUSE_IN ? Dali::MouseInOutEvent::Type::IN : Dali::MouseInOutEvent::Type::OUT);
 
     DALI_LOG_INFO(gWindowBaseLogFilter, Debug::General, "WindowBaseTcoreWl::OnMouseInOut: timestamp: %d, modifiers: %d, x: %d, y: %d\n", timestamp, modifiers, x, y);
 

@@ -16,6 +16,8 @@
  */
 
 // CLASS HEADER
+#include <dali/devel-api/adaptor-framework/graphics-backend.h>
+#include <dali/internal/web-engine/common/web-engine-direct-rendering-connection-impl.h>
 #include <dali/internal/web-engine/common/web-engine-impl.h>
 
 // EXTERNAL INCLUDES
@@ -24,6 +26,11 @@
 #include <dlfcn.h>
 #include <locale>
 #include <sstream>
+#include <climits>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <dali/devel-api/adaptor-framework/web-engine/web-engine-profile.h>
 
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/environment-variable.h>
@@ -37,6 +44,7 @@
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-load-error.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-policy-decision.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-settings.h>
+#include <dali/internal/adaptor/common/adaptor-impl.h>
 #include <dali/internal/system/common/environment-variables.h>
 #include <dali/public-api/adaptor-framework/native-image.h>
 #include <dali/public-api/images/pixel-data.h>
@@ -49,6 +57,15 @@ namespace Adaptor
 {
 namespace // unnamed namespace
 {
+bool IsDirectRenderingSupported()
+{
+  if(Graphics::GetCurrentGraphicsBackend() != Graphics::Backend::GLES || !Adaptor::IsAvailable())
+  {
+    return false;
+  }
+  return Adaptor::GetImplementation(Adaptor::Get()).IsResourceContextSupported();
+}
+
 static constexpr int32_t USE_ENVIRONMENT_VALUE          = -1;
 static constexpr int32_t USE_CHROMIUM_WEB_ENGINE        = 0;
 static constexpr int32_t USE_LIGHT_WEIGHT_WEB_ENGINE    = 1;
@@ -60,6 +77,10 @@ constexpr char const* const kPluginFullNamePostfix  = "-plugin.so";
 constexpr char const* const kPluginFullNameDefault  = DALI_LIBRARY_PREFIX "web-engine-plugin.so";
 constexpr char const* const kPluginFullNameChromium = DALI_LIBRARY_PREFIX "web-engine-chromium-plugin.so";
 constexpr char const* const kPluginFullNameLwe      = DALI_LIBRARY_PREFIX "web-engine-lwe-plugin.so";
+
+std::recursive_mutex runtimeMutex;
+bool initializationStarted = false;
+bool initializationSucceeded = false;
 
 std::string MakePluginName(const char* environmentName)
 {
@@ -74,7 +95,7 @@ Dali::BaseHandle Create()
   return Dali::WebEngine::New();
 }
 
-Dali::TypeRegistration type(typeid(Dali::WebEngine), typeid(Dali::BaseHandle), Create);
+Dali::TypeRegistration typeRegistration(typeid(Dali::WebEngine), typeid(Dali::BaseHandle), Create);
 
 /**
  * @brief Control the WebEnginePlugin library lifecycle.
@@ -86,8 +107,47 @@ struct WebEnginePluginObject
 public:
   static WebEnginePluginObject& GetInstance()
   {
-    static WebEnginePluginObject gPluginHandle;
-    return gPluginHandle;
+    return *GetSharedInstance(webEnginePluginType);
+  }
+
+  static std::shared_ptr<WebEnginePluginObject> GetSharedInstance(int32_t type)
+  {
+    auto& library = Libraries()[type];
+    if(!library)
+    {
+      auto candidate = std::shared_ptr<WebEnginePluginObject>(new WebEnginePluginObject(type));
+      // dlopen resolves environment names and the default symlink to the same
+      // handle. Share the wrapper too: profiles and views compare its identity.
+      if(candidate->mHandle)
+      {
+        for(const auto& entry : Libraries())
+        {
+          if(entry.second && entry.second->mHandle == candidate->mHandle)
+          {
+            library = entry.second;
+            break;
+          }
+        }
+      }
+      if(!library)
+      {
+        library = std::move(candidate);
+      }
+    }
+    return library;
+  }
+
+  static std::shared_ptr<WebEnginePluginObject> FindInstance(int32_t type)
+  {
+    auto& libraries = Libraries();
+    auto found = libraries.find(type);
+    return found == libraries.end() ? nullptr : found->second;
+  }
+
+  static std::map<int32_t, std::shared_ptr<WebEnginePluginObject>>& Libraries()
+  {
+    static std::map<int32_t, std::shared_ptr<WebEnginePluginObject>> libraries;
+    return libraries;
   }
 
   /**
@@ -100,6 +160,22 @@ public:
   explicit operator bool() const
   {
     return mLoadSucceeded;
+  }
+
+  const Dali::WebEngineProfileApi* GetProfileApi()
+  {
+    using GetApi = const Dali::WebEngineProfileApi* (*)(uint32_t);
+    auto getApi = mHandle ? reinterpret_cast<GetApi>(dlsym(mHandle, "GetWebEngineProfileApi")) : nullptr;
+    const auto* api = getApi ? getApi(1) : nullptr;
+    if(!api || api->version != 1 || api->structSize < offsetof(Dali::WebEngineProfileApi, createDirectRenderingView) ||
+       !api->storeArguments || !api->readArguments || !api->initialize ||
+       !api->getDefaultProfile || !api->createProfile || !api->destroyProfile ||
+       !api->getContext || !api->getCookieManager || !api->createView)
+    {
+      DALI_LOG_ERROR("Web engine profile API is unavailable\n");
+      return nullptr;
+    }
+    return api;
   }
 
   bool InitializeContextHandle()
@@ -144,7 +220,7 @@ public:
 
 private:
   // Private constructor / destructor
-  WebEnginePluginObject()
+  WebEnginePluginObject(int32_t type)
   : mLoadSucceeded{false},
     mHandle{nullptr},
     mCreateWebEnginePtr{nullptr},
@@ -154,11 +230,11 @@ private:
   {
     std::string pluginName;
 
-    if(webEnginePluginType == USE_CHROMIUM_WEB_ENGINE)
+    if(type == USE_CHROMIUM_WEB_ENGINE)
     {
       pluginName = kPluginFullNameChromium;
     }
-    else if(webEnginePluginType == USE_LIGHT_WEIGHT_WEB_ENGINE)
+    else if(type == USE_LIGHT_WEIGHT_WEB_ENGINE)
     {
       pluginName = kPluginFullNameLwe;
     }
@@ -199,6 +275,7 @@ private:
     mLoadSucceeded = true;
   }
 
+public:
   ~WebEnginePluginObject()
   {
     if(mHandle)
@@ -232,10 +309,35 @@ public:
   GetWebEngineCookieManager mGetWebEngineCookieManagerPtr; ///< Function to get WebEngineCookieManager
 };
 
+const Dali::WebEngineProfileApi* InitializeRuntime()
+{
+  auto& library = WebEnginePluginObject::GetInstance();
+  const auto* api = library.GetProfileApi();
+  if(!api)
+  {
+    return nullptr;
+  }
+  if(!initializationStarted)
+  {
+    initializationStarted = true;
+    initializationSucceeded = api->initialize();
+    if(!initializationSucceeded)
+    {
+      DALI_LOG_ERROR("Web engine initialization failed\n");
+    }
+  }
+  return initializationSucceeded ? api : nullptr;
+}
+
 } // unnamed namespace
 
 WebEnginePtr WebEngine::New(int32_t type)
 {
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(!Dali::WebEngineRuntime::SelectType(type))
+  {
+    return nullptr;
+  }
   WebEngine* instance = new WebEngine(type);
   if(!instance->Initialize())
   {
@@ -248,6 +350,11 @@ WebEnginePtr WebEngine::New(int32_t type)
 
 Dali::WebEngineContext* WebEngine::GetContext(bool isIncognito)
 {
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(!InitializeRuntime())
+  {
+    return nullptr;
+  }
   if(!WebEnginePluginObject::GetInstance().InitializeContextHandle())
   {
     return nullptr;
@@ -263,6 +370,11 @@ Dali::WebEngineContext* WebEngine::GetContext(bool isIncognito)
 
 Dali::WebEngineCookieManager* WebEngine::GetCookieManager(bool isIncognito)
 {
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(!InitializeRuntime())
+  {
+    return nullptr;
+  }
   if(!WebEnginePluginObject::GetInstance().InitializeCookieManagerHandle())
   {
     return nullptr;
@@ -279,19 +391,19 @@ Dali::WebEngineCookieManager* WebEngine::GetCookieManager(bool isIncognito)
 WebEngine::WebEngine(int32_t type)
 : mPlugin(nullptr)
 {
-  webEnginePluginType = type;
+  (void)type;
 }
 
 WebEngine::~WebEngine()
 {
   if(mPlugin != nullptr)
   {
-    mPlugin->Destroy();
-    // Check whether plugin load sccess or not.
-    if(DALI_LIKELY(WebEnginePluginObject::GetInstance()))
+    if(mInitialized)
     {
-      WebEnginePluginObject::GetInstance().mDestroyWebEnginePtr(mPlugin);
+      mPlugin->Destroy();
     }
+    // Check whether plugin load sccess or not.
+    mDestroyPlugin(mPlugin);
     mPlugin = nullptr;
   }
 }
@@ -304,7 +416,10 @@ bool WebEngine::Initialize()
     return false;
   }
 
-  mPlugin = WebEnginePluginObject::GetInstance().mCreateWebEnginePtr();
+  auto library = WebEnginePluginObject::GetSharedInstance(webEnginePluginType);
+  mPluginLibrary = library;
+  mDestroyPlugin = library->mDestroyWebEnginePtr;
+  mPlugin = library->mCreateWebEnginePtr();
   if(mPlugin == nullptr)
   {
     DALI_LOG_ERROR("Can't create the WebEnginePlugin object\n");
@@ -315,17 +430,47 @@ bool WebEngine::Initialize()
 
 void WebEngine::Create(uint32_t width, uint32_t height, const std::string& locale, const std::string& timezoneId)
 {
-  mPlugin->Create(width, height, locale, timezoneId);
+  if(!InitializeNativeImageRendering(width, height, locale, timezoneId))
+  {
+    DALI_LOG_ERROR("WebEngine: native-image initialization failed\n");
+  }
 }
 
-void WebEngine::Create(uint32_t width, uint32_t height, uint32_t argc, char** argv)
+void WebEngine::Create(uint32_t width, uint32_t height, uint32_t /*argc*/, char** /*argv*/)
 {
-  mPlugin->Create(width, height, argc, argv);
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(!PrepareInitialization())
+  {
+    DALI_LOG_ERROR("WebEngine: native-image initialization failed\n");
+    return;
+  }
+  auto profile = Dali::WebEngineRuntime::GetDefaultProfile();
+  if(!Dali::WebEngineRuntime::CreateView(Dali::WebEngine::DownCast(Dali::BaseHandle(this)), profile, width, height))
+  {
+    DALI_LOG_ERROR("WebEngine: native-image initialization failed\n");
+  }
 }
 
 void WebEngine::Destroy()
 {
-  mPlugin->Destroy();
+  if(mDirectRenderingState)
+  {
+    mDirectRenderingState->Stop();
+    return;
+  }
+  if(mInitialized)
+  {
+    mPlugin->Destroy();
+    mInitialized = false;
+    mProfile.reset();
+  }
+}
+
+void WebEngine::DirectRenderingStopped(WebEngineDirectRenderingState& state)
+{
+  DALI_ASSERT_ALWAYS(mDirectRenderingState == &state);
+  mDirectRenderingState = nullptr;
+  Destroy();
 }
 
 bool WebEngine::IsIncognito() const
@@ -943,6 +1088,238 @@ void WebEngine::RemoveJavaScriptMessageHandler(const std::string& exposedObjectN
   mPlugin->RemoveJavaScriptMessageHandler(exposedObjectName);
 }
 
+bool WebEngine::PrepareInitialization()
+{
+  auto library = std::static_pointer_cast<WebEnginePluginObject>(mPluginLibrary);
+  if(mInitialized || !mPlugin || library != WebEnginePluginObject::GetSharedInstance(webEnginePluginType))
+  {
+    DALI_LOG_ERROR("WebEngine: initialization requires an uninitialized engine from the active backend\n");
+    return false;
+  }
+  return InitializeRuntime() != nullptr;
+}
+
+bool WebEngine::InitializeNativeImageRendering(uint32_t width, uint32_t height, const std::string& locale, const std::string& timezoneId)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(!PrepareInitialization())
+  {
+    return false;
+  }
+  mInitialized = mPlugin->InitializeNativeImageRendering(width, height, locale, timezoneId);
+  return mInitialized;
+}
+
+Dali::WebEngineDirectRenderingConnection WebEngine::InitializeDirectRendering(uint32_t width, uint32_t height, const std::string& locale, const std::string& timezoneId)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(!IsDirectRenderingSupported() || !PrepareInitialization())
+  {
+    return {};
+  }
+  return ConnectDirectRendering(mPlugin->InitializeDirectRendering(width, height, locale, timezoneId));
+}
+
+bool WebEngine::CreateView(const Dali::WebEngineProfilePtr& profile, const Dali::WebEngineProfileApi& api, void* token, uint32_t width, uint32_t height)
+{
+  if(!PrepareInitialization())
+  {
+    return false;
+  }
+  mInitialized = api.createView(mPlugin, token, width, height);
+  if(mInitialized)
+  {
+    mProfile = profile;
+  }
+  return mInitialized;
+}
+
+Dali::WebEngineDirectRenderingConnection WebEngine::CreateDirectRenderingView(const Dali::WebEngineProfilePtr& profile, const Dali::WebEngineProfileApi& api, void* token, uint32_t width, uint32_t height)
+{
+  if(api.structSize < offsetof(Dali::WebEngineProfileApi, createDirectRenderingView) + sizeof(api.createDirectRenderingView) || !api.createDirectRenderingView ||
+     !IsDirectRenderingSupported() || !PrepareInitialization())
+  {
+    return {};
+  }
+  auto connection = ConnectDirectRendering(api.createDirectRenderingView(mPlugin, token, width, height));
+  if(connection)
+  {
+    mProfile = profile;
+  }
+  return connection;
+}
+
+Dali::WebEngineDirectRenderingConnection WebEngine::ConnectDirectRendering(Dali::WebEngineDirectRenderingSessionPtr session)
+{
+  if(!session)
+  {
+    return {};
+  }
+  mInitialized = true;
+  mDirectRenderingState = new WebEngineDirectRenderingState(std::move(session), [engine = IntrusivePtr<WebEngine>(this)](WebEngineDirectRenderingState& state)
+  {
+    engine->DirectRenderingStopped(state);
+  });
+  return Dali::WebEngineDirectRenderingConnection(new WebEngineDirectRenderingConnection(mDirectRenderingState));
+}
+
 } // namespace Adaptor
 } // namespace Internal
 } //namespace DALI_NAMESPACE
+
+namespace DALI_NAMESPACE
+{
+namespace
+{
+using namespace Internal::Adaptor;
+
+class OwnedWebEngineProfile : public WebEngineProfile
+{
+public:
+  OwnedWebEngineProfile(std::shared_ptr<WebEnginePluginObject> library, const WebEngineProfileApi* api, void* token)
+  : mLibrary(std::move(library)), mApi(api), mToken(token)
+  {
+  }
+
+  ~OwnedWebEngineProfile() override
+  {
+    mApi->destroyProfile(mToken);
+  }
+
+  WebEngineContext* GetContext() const override
+  {
+    return mApi->getContext(mToken);
+  }
+
+  WebEngineCookieManager* GetCookieManager() const override
+  {
+    return mApi->getCookieManager(mToken);
+  }
+
+  std::shared_ptr<WebEnginePluginObject> mLibrary;
+  const WebEngineProfileApi* mApi;
+  void* mToken;
+};
+
+
+}
+
+bool WebEngineRuntime::SelectType(int32_t type)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(type == webEnginePluginType)
+  {
+    return true;
+  }
+  auto previous = WebEnginePluginObject::FindInstance(webEnginePluginType);
+  if(previous && *previous && WebEnginePluginObject::GetSharedInstance(type) == previous)
+  {
+    return true;
+  }
+  if(initializationStarted)
+  {
+    return false;
+  }
+  // Only load the old plugin when it has already been selected/accessed. A failed
+  // initial load must not prevent selecting a working backend.
+  const auto* oldApi = previous && *previous ? previous->GetProfileApi() : nullptr;
+  if(oldApi)
+  {
+    uint32_t argc = 0;
+    const char* const* argv = nullptr;
+    oldApi->readArguments(&argc, &argv);
+    auto next = WebEnginePluginObject::GetSharedInstance(type);
+    const auto* newApi = next->GetProfileApi();
+    if(!newApi || newApi->storeArguments(argc, argv) != WebEngineArgumentsResult::SUCCESS)
+    {
+      return false;
+    }
+  }
+  webEnginePluginType = type;
+  return true;
+}
+
+bool WebEngineRuntime::HasInitializationStarted()
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  return initializationStarted;
+}
+
+WebEngineArgumentsResult WebEngineRuntime::SetArguments(uint32_t argc, char** argv)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(initializationStarted)
+  {
+    return WebEngineArgumentsResult::ALREADY_INITIALIZED;
+  }
+  if(argc > INT_MAX || (argc && !argv))
+  {
+    return WebEngineArgumentsResult::INVALID_ARGUMENT;
+  }
+  for(uint32_t i = 0; i < argc; ++i)
+  {
+    if(!argv[i])
+    {
+      return WebEngineArgumentsResult::INVALID_ARGUMENT;
+    }
+  }
+  const auto* api = WebEnginePluginObject::GetInstance().GetProfileApi();
+  return api ? api->storeArguments(argc, argv) : WebEngineArgumentsResult::BACKEND_UNAVAILABLE;
+}
+
+WebEngineProfilePtr WebEngineRuntime::GetDefaultProfile()
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  static std::weak_ptr<WebEngineProfile> cached;
+  if(auto profile = cached.lock())
+  {
+    return profile->GetContext() ? profile : WebEngineProfilePtr();
+  }
+  const auto* api = InitializeRuntime();
+  void* token = api ? api->getDefaultProfile() : nullptr;
+  if(!token)
+  {
+    DALI_LOG_ERROR("Cannot acquire default web profile\n");
+    return {};
+  }
+  auto profile = std::make_shared<OwnedWebEngineProfile>(WebEnginePluginObject::GetSharedInstance(webEnginePluginType), api, token);
+  cached = profile;
+  return profile;
+}
+
+WebEngineProfilePtr WebEngineRuntime::CreateProfile(bool incognito, const char* bundlePath)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  const auto* api = InitializeRuntime();
+  void* token = api ? api->createProfile(incognito, bundlePath ? bundlePath : "") : nullptr;
+  if(!token)
+  {
+    DALI_LOG_ERROR("Cannot create web profile\n");
+    return {};
+  }
+  return std::make_shared<OwnedWebEngineProfile>(WebEnginePluginObject::GetSharedInstance(webEnginePluginType), api, token);
+}
+
+bool WebEngineRuntime::CreateView(Dali::WebEngine engine, const WebEngineProfilePtr& profile, uint32_t width, uint32_t height)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  auto owned = std::dynamic_pointer_cast<OwnedWebEngineProfile>(profile);
+  if(!engine || !owned || !owned->GetContext() ||
+     Dali::GetImplementation(engine).GetPluginLibrary() != owned->mLibrary || !engine.GetPlugin())
+  {
+    return false;
+  }
+  return Dali::GetImplementation(engine).CreateView(profile, *owned->mApi, owned->mToken, width, height);
+}
+Dali::WebEngineDirectRenderingConnection WebEngineRuntime::CreateDirectRenderingView(Dali::WebEngine engine, const WebEngineProfilePtr& profile, uint32_t width, uint32_t height)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  auto owned = std::dynamic_pointer_cast<OwnedWebEngineProfile>(profile);
+  if(!engine || !owned || !owned->GetContext() ||
+     Dali::GetImplementation(engine).GetPluginLibrary() != owned->mLibrary || !engine.GetPlugin())
+  {
+    return {};
+  }
+  return Dali::GetImplementation(engine).CreateDirectRenderingView(profile, *owned->mApi, owned->mToken, width, height);
+}
+} // namespace DALI_NAMESPACE

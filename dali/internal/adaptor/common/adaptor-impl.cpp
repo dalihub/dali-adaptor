@@ -67,8 +67,8 @@
 #include <dali/internal/system/common/callback-manager.h>
 #include <dali/internal/system/common/configuration-manager.h>
 #include <dali/internal/system/common/environment-variables.h>
-#include <dali/internal/system/common/locale-utils.h>
 #include <dali/internal/system/common/locale-context.h>
+#include <dali/internal/system/common/locale-utils.h>
 #include <dali/internal/system/common/logging.h>
 #include <dali/internal/system/common/object-profiler.h>
 #include <dali/internal/system/common/performance-interface-factory.h>
@@ -76,6 +76,7 @@
 #include <dali/internal/system/common/system-factory.h>
 #include <dali/internal/system/common/system-settings-impl.h>
 #include <dali/internal/system/common/thread-controller.h>
+#include <dali/internal/text/text-abstraction/shaping-impl.h>
 #include <dali/internal/thread/common/thread-settings-impl.h>
 #include <dali/internal/window-system/common/display-connection.h>
 #include <dali/internal/window-system/common/display-utils.h> // For Utils::MakeUnique
@@ -348,6 +349,7 @@ void Adaptor::Start()
 
   SetupSystemInformation();
   Locale::EnsureLocale();
+  TextAbstraction::Internal::UpdateShapingLanguage();
 
   // Start the callback manager
   mCallbackManager->Start();
@@ -806,6 +808,19 @@ Dali::Graphics::GraphicsInterface& Adaptor::GetGraphicsInterface()
 {
   DALI_ASSERT_DEBUG(mGraphicsLibraryHandle && "Graphics interface not created");
   return mGraphicsLibraryHandle->GetGraphicsInterface();
+}
+
+bool Adaptor::IsResourceContextSupported()
+{
+  if(mState == STOPPED || !mThreadController)
+  {
+    return false;
+  }
+  // Initialize() starts the render thread before the application's InitSignal.
+  // This existing wait returns immediately when no render thread was started.
+  mThreadController->WaitForGraphicsInitialization();
+  auto& graphics = GetGraphicsInterface();
+  return graphics.IsInitialized() && graphics.IsResourceContextSupported();
 }
 
 Dali::Integration::PlatformAbstraction& Adaptor::GetPlatformAbstractionInterface()
@@ -1560,6 +1575,7 @@ void Adaptor::SetApplicationLocale(const std::string& locale)
 void Adaptor::UpdateLocale(const std::string& locale)
 {
   Locale::SetLocale(locale);
+  TextAbstraction::Internal::UpdateShapingLanguage();
   TextAbstraction::FontClient fontClient = TextAbstraction::FontClient::Get();
   fontClient.ClearCacheOnLocaleChanged();
   fontClient.InitDefaultFontDescription();
