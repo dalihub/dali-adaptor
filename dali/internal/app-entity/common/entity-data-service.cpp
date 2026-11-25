@@ -338,52 +338,6 @@ void SortEntityData(std::vector<EntityData>& entityDataList)
   });
 }
 
-/**
- * @brief Depth-first search for an Actor annotated as the screen summary.
- *
- * A match is an Actor whose annotation entityType equals the summary entity
- * type with a non-empty entityInfo. The first hierarchy-visible match wins;
- * otherwise the first hidden match is remembered as a fallback.
- *
- * @param[in]  actor       Actor subtree to search
- * @param[out] outSummary  Set to the summary text on the first visible match
- * @param[out] outFallback Set to the first hidden summary text, if any
- * @return true on the first visible match (stops the search)
- */
-bool FindScreenSummaryAnnotation(Dali::Actor actor, std::string& outSummary, std::string& outFallback)
-{
-  if(!actor)
-  {
-    return false;
-  }
-
-  EntityData::Annotation annotation;
-  if(ReadActorAnnotation(actor, annotation) &&
-     annotation.entityType == EntityDataService::SCREEN_SUMMARY_ENTITY_TYPE &&
-     !annotation.entityInfo.empty())
-  {
-    if(IsActorHierarchyVisible(actor))
-    {
-      outSummary = annotation.entityInfo;
-      return true;
-    }
-    if(outFallback.empty())
-    {
-      outFallback = annotation.entityInfo;
-    }
-  }
-
-  const uint32_t childCount = actor.GetChildCount();
-  for(uint32_t i = 0; i < childCount; ++i)
-  {
-    if(FindScreenSummaryAnnotation(actor.GetChildAt(i), outSummary, outFallback))
-    {
-      return true;
-    }
-  }
-  return false;
-}
-
 } // unnamed namespace
 
 EntityDataService::EntityDataService(FocusedActorProvider* provider)
@@ -532,50 +486,6 @@ bool EntityDataService::GetAnnotatedEntities(Dali::Actor root, const Dali::Bound
   SortEntityData(outEntityDataList);
 
   return true;
-}
-
-bool EntityDataService::GetScreenSummary(std::string& outSummary)
-{
-  outSummary.clear();
-
-  if(!Dali::Adaptor::IsAvailable())
-  {
-    // No windows to inspect: no summary can exist.
-    return false;
-  }
-
-  Dali::Window soleVisibleWindow;
-  size_t       visibleWindowCount = 0;
-  for(auto& window : Dali::Adaptor::Get().GetWindows())
-  {
-    if(!window)
-    {
-      continue;
-    }
-    if(window.IsFocused())
-    {
-      return GetScreenSummary(window.GetRootLayer(), outSummary);
-    }
-    if(window.IsVisible())
-    {
-      ++visibleWindowCount;
-      soleVisibleWindow = window;
-    }
-  }
-  return visibleWindowCount == 1 && GetScreenSummary(soleVisibleWindow.GetRootLayer(), outSummary);
-}
-
-bool EntityDataService::GetScreenSummary(Dali::Actor root, std::string& outSummary)
-{
-  outSummary.clear();
-
-  std::string fallbackSummary;
-  if(!FindScreenSummaryAnnotation(root, outSummary, fallbackSummary))
-  {
-    // Fall back to a hidden summary annotation when no visible one exists.
-    outSummary = fallbackSummary;
-  }
-  return !outSummary.empty();
 }
 
 bool EntityDataService::ToPresentation(const EntityData& entityData, std::string& outPresentation)
