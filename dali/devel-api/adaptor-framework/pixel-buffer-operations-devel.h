@@ -34,7 +34,8 @@ namespace DevelPixelBufferOperations
  *
  * If the pixel buffer doesn't have an alpha channel, then it will be converted to a
  * format that supports at least the width of the colour channels and the alpha channel
- * from the mask.
+ * from the mask. A pixel buffer that had no alpha channel is not pre-multiplied afterwards:
+ * the mask becomes its alpha channel and its colours are left as they are.
  *
  * If cropToMask is set to true, then the contentScale is applied first to the pixel
  * buffer, and the target buffer is cropped to the size of the mask. If it's set to false,
