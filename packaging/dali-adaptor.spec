@@ -106,7 +106,7 @@ BuildRequires:  dali3-integration-devel
 
 BuildRequires:  pkgconfig
 BuildRequires:  pkgconfig(rpc-port)
-BuildRequires:  gawk
+BuildRequires:  awk
 BuildRequires:  cmake
 BuildRequires:  python3
 BuildRequires:  giflib-devel
