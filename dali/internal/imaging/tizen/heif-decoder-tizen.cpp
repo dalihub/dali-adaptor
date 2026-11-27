@@ -32,7 +32,7 @@ extern "C" {
 }
 
 // INTERNAL INCLUDES
-#include <dali/internal/imaging/common/pixel-buffer-operations.h>
+#include <dali/internal/imaging/common/pixel-buffer-operations-impl.h>
 #include <dali/internal/system/common/system-error-print.h>
 
 namespace DALI_NAMESPACE

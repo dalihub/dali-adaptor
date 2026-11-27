@@ -19,7 +19,7 @@
 #include <dali/public-api/adaptor-framework/pixel-buffer-operations.h>
 
 // INTERNAL INCLUDES
-#include <dali/internal/imaging/common/pixel-buffer-operations.h>
+#include <dali/internal/imaging/common/pixel-buffer-operations-impl.h>
 
 namespace DALI_NAMESPACE
 {

@@ -16,7 +16,7 @@
  */
 
 // CLASS HEADER
-#include <dali/internal/imaging/common/pixel-buffer-operations.h>
+#include <dali/internal/imaging/common/pixel-buffer-operations-impl.h>
 
 // EXTERNAL INCLUDES
 #include <dali/integration-api/debug.h>
@@ -76,6 +76,20 @@ bool HasValidPixelLayout(const Dali::PixelBuffer& pixelBuffer)
     return false;
   }
   return true;
+}
+
+/**
+ * @brief Creates the buffer that an operation writes the processed pixels of a source buffer into.
+ *
+ * Moving or resampling pixels does not change how their colours are to be read, so the new buffer
+ * is pre-multiplied exactly when the source is. TakePixelBufferOwnership() moves the flag along with
+ * the pixels, so a buffer created without it would reset the flag of the buffer it replaces.
+ */
+Dali::PixelBuffer CreateResultBuffer(const Dali::PixelBuffer& source, uint32_t width, uint32_t height)
+{
+  Dali::PixelBuffer buffer = Dali::PixelBuffer::New(width, height, source.GetPixelFormat());
+  Dali::Integration::SetPixelBufferPreMultiplied(buffer, source.IsAlphaPreMultiplied());
+  return buffer;
 }
 
 /**
@@ -195,6 +209,8 @@ void ApplyMaskInternal(Dali::PixelBuffer& pixelBuffer, Dali::PixelBuffer& mask)
   }
   else
   {
+    // The masked buffer takes its alpha from the mask and its colours are not multiplied by it,
+    // so it is not pre-multiplied whatever the source declared.
     Dali::PixelBuffer newPixelBuffer = CreateNewMaskedBuffer(pixelBuffer, mask);
     Dali::Integration::TakePixelBufferOwnership(pixelBuffer, newPixelBuffer);
     // On leaving scope, newPixelBuffer will get destroyed.
@@ -458,7 +474,7 @@ void ApplyLetterbox(Dali::PixelBuffer& pixelBuffer, uint16_t width, uint16_t hei
   if(DALI_LIKELY(bytesPerPixel != 0u && pixelBuffer.GetBuffer() != nullptr))
   {
     // Create target buffer filled with black (0x00) for padding
-    Dali::PixelBuffer newBuffer = Dali::PixelBuffer::New(width, height, pixelBuffer.GetPixelFormat());
+    Dali::PixelBuffer newBuffer = CreateResultBuffer(pixelBuffer, width, height);
     memset(newBuffer.GetBuffer(), 0, newBuffer.GetBufferSize());
 
     // Copy the (scaled or original) image centered into the new buffer
@@ -779,7 +795,7 @@ Dali::PixelBuffer NewCrop(Dali::PixelBuffer& inBuffer, uint16_t x, uint16_t y, I
     oss << "[origin:" << inBuffer.GetWidth() << "x" << inBuffer.GetHeight() << " format " << inBuffer.GetPixelFormat();
     oss << " offset:" << x << ", " << y;
     oss << " desired:" << cropDimensions.GetWidth() << "x" << cropDimensions.GetHeight() << "]"; });
-  Dali::PixelBuffer outBuffer = Dali::PixelBuffer::New(cropDimensions.GetWidth(), cropDimensions.GetHeight(), inBuffer.GetPixelFormat());
+  Dali::PixelBuffer outBuffer = CreateResultBuffer(inBuffer, cropDimensions.GetWidth(), cropDimensions.GetHeight());
 
   int bytesPerPixel = Pixel::GetBytesPerPixel(inBuffer.GetPixelFormat());
 
@@ -840,7 +856,7 @@ Dali::PixelBuffer NewResize(Dali::PixelBuffer& inBuffer, ImageDimensions outDime
   {
     oss << "[origin:" << inBuffer.GetWidth() << "x" << inBuffer.GetHeight() << " format " << inBuffer.GetPixelFormat();
     oss << " desired:" << outDimensions.GetWidth() << "x" << outDimensions.GetHeight() << "]"; });
-  Dali::PixelBuffer outBuffer = Dali::PixelBuffer::New(outDimensions.GetWidth(), outDimensions.GetHeight(), inBuffer.GetPixelFormat());
+  Dali::PixelBuffer outBuffer = CreateResultBuffer(inBuffer, outDimensions.GetWidth(), outDimensions.GetHeight());
 
   const bool validPixelFormat = IsResizeSupportedPixelFormat(inBuffer.GetPixelFormat());
 
