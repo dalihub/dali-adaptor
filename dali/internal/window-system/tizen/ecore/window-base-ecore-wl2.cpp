@@ -1339,7 +1339,7 @@ void WindowBaseEcoreWl2::OnMouseButtonDown(void* data, int type, void* event)
 
     EmitTouchEvent(point, touchEvent->timestamp);
 
-#ifndef OVER_TIZEN_VERSION_8
+#ifndef OVER_TIZEN_VERSION_9
     mMouseFrameEventSignal.Emit();
 #endif
   }
@@ -1375,7 +1375,7 @@ void WindowBaseEcoreWl2::OnMouseButtonUp(void* data, int type, void* event)
 
     EmitTouchEvent(point, touchEvent->timestamp);
 
-#ifndef OVER_TIZEN_VERSION_8
+#ifndef OVER_TIZEN_VERSION_9
     mMouseFrameEventSignal.Emit();
 #endif
   }
@@ -1410,7 +1410,7 @@ void WindowBaseEcoreWl2::OnMouseButtonMove(void* data, int type, void* event)
 
     EmitTouchEvent(point, touchEvent->timestamp);
 
-#ifndef OVER_TIZEN_VERSION_8
+#ifndef OVER_TIZEN_VERSION_9
     mMouseFrameEventSignal.Emit();
 #endif
   }
@@ -1473,7 +1473,7 @@ void WindowBaseEcoreWl2::OnMouseButtonCancel(void* data, int type, void* event)
 
     EmitTouchEvent(point, touchEvent->timestamp);
 
-#ifndef OVER_TIZEN_VERSION_8
+#ifndef OVER_TIZEN_VERSION_9
     mMouseFrameEventSignal.Emit();
 #endif
 
