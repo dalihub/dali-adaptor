@@ -77,6 +77,9 @@ void VectorAnimationRendererNativeTizen::PrepareTarget(std::shared_ptr<Rendering
 
   if(renderingDataImpl->mTargetSurface)
   {
+    // ThorVG rasterizes ARGB8888 with pre-multiplied colors. The texture reads the declaration when it is created.
+    renderingDataImpl->mTargetSurface->SetAlphaPreMultiplied(true);
+
     renderingDataImpl->mTexture = Dali::Texture::New(*renderingDataImpl->mTargetSurface);
     renderingDataImpl->mTargetSurface->SetQueueUsageHint(Dali::NativeImageQueue::QueueUsageType::ENQUEUE_DEQUEUE);
   }

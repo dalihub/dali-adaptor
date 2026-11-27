@@ -36,6 +36,7 @@ SET(TC_SOURCES
     utc-Dali-TextScript.cpp
     utc-Dali-Timer.cpp
     utc-Dali-TtsPlayer.cpp
+    utc-Dali-VectorImageRenderer.cpp
     utc-Dali-WidgetApplication.cpp
     utc-Dali-Widget.cpp
     utc-Dali-WidgetEngine.cpp

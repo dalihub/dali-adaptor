@@ -147,6 +147,9 @@ void CanvasRendererTizen::OnMakeTargetBuffer(const Vector2& size)
     if(DALI_LIKELY(mNativeImageQueue))
     {
       mNativeImageQueue->SetQueueUsageHint(Dali::NativeImageQueue::QueueUsageType::ENQUEUE_DEQUEUE);
+
+      // ThorVG rasterizes ARGB8888 with pre-multiplied colors.
+      mNativeImageQueue->SetAlphaPreMultiplied(true);
     }
     else
     {
