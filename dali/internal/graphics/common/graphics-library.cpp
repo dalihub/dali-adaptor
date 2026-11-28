@@ -174,6 +174,8 @@ void ResetGraphicsLibrary(bool reload)
     class DummyWindow : public Graphics::NativeWindowInterface
     {
     public:
+      virtual ~DummyWindow() = default;
+
       Any GetNativeWindow() override
       {
         return {};

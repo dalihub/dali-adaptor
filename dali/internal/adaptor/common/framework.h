@@ -164,6 +164,9 @@ public:
       return nullptr;
     }
 #endif
+
+  protected:
+    ~Observer() = default; // deliberately non-virtual these are transient objects and we don't want to pay for the vtable.
   };
 
   /**
@@ -233,6 +236,9 @@ public:
     virtual void OnTaskDeviceOrientationChanged(Dali::DeviceStatus::Orientation::Status status)
     {
     }
+
+  protected:
+    ~TaskObserver() = default; // deliberately non-virtual these are transient objects and we don't want to pay for the vtable.
   };
 
 public:
