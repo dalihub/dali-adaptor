@@ -26,6 +26,7 @@
 #include <dali/internal/adaptor/common/adaptor-impl.h>
 #include <dali/internal/graphics/gles/egl-graphics.h>
 #include <dali/internal/graphics/linux/egl-image-extensions-linux-dma-buf.h>
+#include <dali/internal/system/common/system-error-print.h>
 
 #ifdef DALI_USE_GBM
 #include <fcntl.h>
@@ -193,6 +194,7 @@ bool NativeImageQueueX::EnsureRing()
 
   if(mRingUnavailable)
   {
+    // The first permanent failure was logged where it occurred.
     return false;
   }
 
@@ -212,6 +214,7 @@ bool NativeImageQueueX::EnsureRing()
   if(mDrmFd < 0)
   {
     DALI_LOG_ERROR("NativeImageQueueX: could not open %s, offscreen rendering is unavailable\n", renderNode.c_str());
+    DALI_PRINT_SYSTEM_ERROR_LOG();
     return false;
   }
 
@@ -243,6 +246,8 @@ bool NativeImageQueueX::CreateSlots(uint32_t width, uint32_t height)
 #ifdef DALI_USE_GBM
   if(!mGbmDevice || width == 0u || height == 0u)
   {
+    DALI_LOG_ERROR("NativeImageQueueX: cannot create GBM slots: device=%p, size=%ux%u\n",
+                   static_cast<void*>(mGbmDevice), width, height);
     return false;
   }
 
@@ -260,14 +265,14 @@ bool NativeImageQueueX::CreateSlots(uint32_t width, uint32_t height)
     slot->bo = gbm_bo_create(mGbmDevice, width, height, mFourcc, GBM_BO_USE_LINEAR);
     if(!slot->bo)
     {
-      DALI_LOG_ERROR("NativeImageQueueX: gbm_bo_create failed for %ux%u fourcc[0x%x]\n", width, height, mFourcc);
+      DALI_LOG_ERROR("NativeImageQueueX: gbm_bo_create failed for slot %u, %ux%u fourcc[0x%x]\n", i, width, height, mFourcc);
       break;
     }
 
     slot->fd = gbm_bo_get_fd(slot->bo);
     if(slot->fd < 0)
     {
-      DALI_LOG_ERROR("NativeImageQueueX: gbm_bo_get_fd failed\n");
+      DALI_LOG_ERROR("NativeImageQueueX: gbm_bo_get_fd failed for slot %u\n", i);
       break;
     }
 
@@ -277,7 +282,7 @@ bool NativeImageQueueX::CreateSlots(uint32_t width, uint32_t height)
     void*    map       = gbm_bo_map(slot->bo, 0, 0, width, height, GBM_BO_TRANSFER_WRITE, &mapStride, &slot->mapData);
     if(!map)
     {
-      DALI_LOG_ERROR("NativeImageQueueX: gbm_bo_map failed\n");
+      DALI_LOG_ERROR("NativeImageQueueX: gbm_bo_map failed for slot %u, %ux%u\n", i, width, height);
       break;
     }
 
@@ -468,11 +473,17 @@ bool NativeImageQueueX::EnqueueBuffer(uint8_t* buffer)
     {
       slot->state = SlotState::FREE;
     }
+    else
+    {
+      DALI_LOG_ERROR("NativeImageQueueX: cannot enqueue unknown buffer %p\n", static_cast<void*>(buffer));
+    }
     return false;
   }
 
   if(slot->state != SlotState::DEQUEUED)
   {
+    DALI_LOG_ERROR("NativeImageQueueX: cannot enqueue buffer %p in state %u\n",
+                   static_cast<void*>(buffer), static_cast<unsigned int>(slot->state));
     return false;
   }
 
@@ -575,8 +586,19 @@ void NativeImageQueueX::CancelDequeued(const Buffer& buffer)
 
 bool NativeImageQueueX::CreateResource()
 {
-  if(!mEglImplementation || !EglImageExtensionsLinuxDmaBuf::IsSupported(*mEglImplementation))
+  if(!mEglImplementation)
   {
+    DALI_LOG_ERROR("NativeImageQueueX: EGL implementation is unavailable\n");
+    return false;
+  }
+  if(!EglImageExtensionsLinuxDmaBuf::IsSupported(*mEglImplementation))
+  {
+    DALI_LOG_ERROR("NativeImageQueueX: EGL dma_buf import is unavailable\n");
+    return false;
+  }
+  if(EglImageExtensionsLinuxDmaBuf::GetRenderNodePath().empty())
+  {
+    DALI_LOG_ERROR("NativeImageQueueX: EGL did not provide a DRM render node for GBM\n");
     return false;
   }
 
