@@ -298,7 +298,8 @@ void EglImageExtensions::InitializeEglImageKHR()
   }
 
   DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
-  std::string extensionStr = eglQueryString(mEglImplementation->GetDisplay(), EGL_EXTENSIONS);
+  const char*       extensions = eglQueryString(mEglImplementation->GetDisplay(), EGL_EXTENSIONS);
+  const std::string extensionStr(DALI_LIKELY(extensions) ? extensions : "");
   DALI_TIME_CHECKER_END_WITH_MESSAGE(gTimeCheckerFilter, "eglQueryString(EGL_EXTENSIONS)");
 
   auto found = extensionStr.find(EGL_TIZEN_IMAGE_NATIVE_SURFACE);
