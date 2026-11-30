@@ -18,6 +18,10 @@
 #include <dali-test-suite-utils.h>
 #include <dali/dali.h>
 
+#include <filesystem>
+#include <fstream>
+#include <vector>
+
 #include <dali/integration-api/string-utils.h>
 #include <dali/internal/graphics/gles-impl/egl-graphics-controller.h>
 #include <test-actor-utils.h>
@@ -28,6 +32,8 @@
 
 using namespace Dali;
 using Dali::Integration::ToDaliStringView;
+
+extern std::string GetCustomProgramBinaryPath();
 
 void utc_dali_program_startup(void)
 {
@@ -80,13 +86,13 @@ const std::string FRAG_SHADER_SOURCE2 =
 
 namespace
 {
-Actor CreateRenderablegActorWithShaderFileCaching(Texture texture, const std::string& vertexShader, const std::string& fragmentShader)
+Actor CreateRenderablegActorWithShaderFileCaching(Texture texture, const std::string& vertexShader, const std::string& fragmentShader, const std::string& shaderName = "TEST_SHADER_FOR_UTC")
 {
   // Create the geometry
   Geometry geometry = CreateQuadGeometry();
 
   // Create Shader
-  Shader shader = Shader::New(ToDaliStringView(vertexShader), ToDaliStringView(fragmentShader), Shader::Hint::FILE_CACHE_SUPPORT, "TEST_SHADER_FOR_UTC");
+  Shader shader = Shader::New(ToDaliStringView(vertexShader), ToDaliStringView(fragmentShader), Shader::Hint::FILE_CACHE_SUPPORT, ToDaliStringView(shaderName));
 
   // Create renderer from geometry and material
   Renderer renderer = Renderer::New(geometry, shader);
@@ -301,6 +307,110 @@ int UtcDaliGraphicsShaderNewUsingProgramBinary(void)
   DALI_TEST_EQUALS(glShaderTrace.CountMethod("CreateProgram"), 1, TEST_LOCATION);
   DALI_TEST_EQUALS(glShaderTrace.CountMethod("CreateShader"), 2, TEST_LOCATION);
   DALI_TEST_EQUALS(gl.GetProgramBinaryCalled(), true, TEST_LOCATION);
+
+  END_TEST;
+}
+
+namespace
+{
+const std::string INVALID_CACHE_SHADER_NAME = "TEST_SHADER_INVALID_CACHE_FOR_UTC";
+
+std::vector<std::filesystem::path> FindProgramBinaryCaches(const std::string& shaderName)
+{
+  std::vector<std::filesystem::path> caches;
+  std::error_code                    error;
+  for(const auto& entry : std::filesystem::directory_iterator(GetCustomProgramBinaryPath(), error))
+  {
+    const auto filename = entry.path().filename().string();
+    if(filename.find("-" + shaderName + "-") != std::string::npos && entry.path().extension() == ".shader")
+    {
+      caches.push_back(entry.path());
+    }
+  }
+  return caches;
+}
+
+/// Render a shader which uses the file cache with new application. (i.e. like launching the application again)
+/// @return The number of created shaders
+int RenderShaderUsingProgramBinary(GLuint linkStatus)
+{
+  TestGraphicsApplication app;
+
+  Texture diffuse = CreateTexture(TextureType::TEXTURE_2D, Pixel::RGBA8888, 16u, 16u);
+  Actor   actor   = CreateRenderablegActorWithShaderFileCaching(diffuse, VERT_SHADER_SOURCE, FRAG_SHADER_SOURCE, INVALID_CACHE_SHADER_NAME);
+  app.GetScene().Add(actor);
+
+  auto& gl            = app.GetGlAbstraction();
+  auto& glShaderTrace = gl.GetShaderTrace();
+  glShaderTrace.Enable(true);
+
+  gl.SetNumBinaryFormats(1);
+  gl.SetBinaryFormats(1);
+  gl.SetProgramBinaryLength(1);
+  gl.SetLinkStatus(linkStatus);
+
+  app.SendNotification();
+  app.Render(16);
+
+  return glShaderTrace.CountMethod("CreateShader");
+}
+} // namespace
+
+int UtcDaliGraphicsShaderReplaceInvalidProgramBinary(void)
+{
+  EnvironmentVariable::SetTestEnvironmentVariable("DALI_SHADER_USE_PROGRAM_BINARY", "1");
+
+  tet_infoline("UtcDaliProgram - Check that the program binary cache which can't be loaded is replaced");
+
+  std::error_code error;
+  std::filesystem::create_directories(GetCustomProgramBinaryPath(), error);
+  for(const auto& cache : FindProgramBinaryCaches(INVALID_CACHE_SHADER_NAME))
+  {
+    std::filesystem::remove(cache, error);
+  }
+
+  tet_infoline("No cache. the shader is compiled and the program binary is saved");
+  DALI_TEST_EQUALS(RenderShaderUsingProgramBinary(GL_TRUE), 2, TEST_LOCATION);
+
+  auto caches = FindProgramBinaryCaches(INVALID_CACHE_SHADER_NAME);
+  DALI_TEST_EQUALS(static_cast<int>(caches.size()), 1, TEST_LOCATION);
+  const auto cache = caches[0];
+  DALI_TEST_EQUALS(static_cast<int>(std::filesystem::file_size(cache)), 1, TEST_LOCATION);
+
+  tet_infoline("The cache is loaded. the shader is not compiled");
+  DALI_TEST_EQUALS(RenderShaderUsingProgramBinary(GL_TRUE), 0, TEST_LOCATION);
+
+  tet_infoline("The cache is rejected by glProgramBinary. the cache is removed");
+  {
+    std::ofstream stream(cache, std::ios::binary | std::ios::trunc);
+    stream << "INVALID_PROGRAM_BINARY";
+  }
+  DALI_TEST_EQUALS(static_cast<int>(std::filesystem::file_size(cache)), 22, TEST_LOCATION);
+
+  // Note : The link status of the test gl abstraction is used for both glProgramBinary and glLinkProgram.
+  // So the shader is re-compiled but the program can't be linked. i.e. the new program binary can't be saved.
+  DALI_TEST_EQUALS(RenderShaderUsingProgramBinary(GL_FALSE), 2, TEST_LOCATION);
+  DALI_TEST_EQUALS(std::filesystem::exists(cache), false, TEST_LOCATION);
+
+  tet_infoline("The cache was removed. the shader is compiled and the program binary is saved again");
+  DALI_TEST_EQUALS(RenderShaderUsingProgramBinary(GL_TRUE), 2, TEST_LOCATION);
+  DALI_TEST_EQUALS(std::filesystem::exists(cache), true, TEST_LOCATION);
+  DALI_TEST_EQUALS(static_cast<int>(std::filesystem::file_size(cache)), 1, TEST_LOCATION);
+
+  tet_infoline("The cache is empty. the shader is re-compiled and the cache is replaced");
+  {
+    std::ofstream stream(cache, std::ios::binary | std::ios::trunc);
+  }
+  DALI_TEST_EQUALS(static_cast<int>(std::filesystem::file_size(cache)), 0, TEST_LOCATION);
+
+  DALI_TEST_EQUALS(RenderShaderUsingProgramBinary(GL_TRUE), 2, TEST_LOCATION);
+  DALI_TEST_EQUALS(std::filesystem::exists(cache), true, TEST_LOCATION);
+  DALI_TEST_EQUALS(static_cast<int>(std::filesystem::file_size(cache)), 1, TEST_LOCATION);
+
+  tet_infoline("The replaced cache is loaded. the shader is not compiled");
+  DALI_TEST_EQUALS(RenderShaderUsingProgramBinary(GL_TRUE), 0, TEST_LOCATION);
+
+  std::filesystem::remove(cache, error);
 
   END_TEST;
 }
