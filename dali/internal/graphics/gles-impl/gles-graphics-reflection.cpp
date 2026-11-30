@@ -153,7 +153,7 @@ void ParseShaderSamplers(const std::string_view& shaderSource, std::vector<Dali:
       char* outerToken = strtok_r(uniform + uniformDelimiter.mLength, ";", &uniform);
 
       char* nextPtr = nullptr;
-      char* token   = strtok_r(outerToken, DELIMITERS, &nextPtr);
+      char* token   = outerToken ? strtok_r(outerToken, DELIMITERS, &nextPtr) : nullptr;
       while(token)
       {
         // Ignore any token up to "sampler"
@@ -176,6 +176,10 @@ void ParseShaderSamplers(const std::string_view& shaderSource, std::vector<Dali:
             }
 
             token = strtok_r(nullptr, DELIMITERS_INC_INDEX, &nextPtr); // " ", "\t", "\n", "[", "]"
+            if(!token)
+            {
+              break;
+            }
 
             for(uint32_t i = 0; i < static_cast<uint32_t>(uniformOpaques.size()); ++i)
             {
@@ -208,7 +212,7 @@ void ParseShaderSamplers(const std::string_view& shaderSource, std::vector<Dali:
         token = strtok_r(nullptr, DELIMITERS, &nextPtr);
       }
 
-      uniform = strstr(uniform, uniformDelimiter);
+      uniform = uniform ? strstr(uniform, uniformDelimiter) : nullptr;
     }
     free(shaderStr);
   }
