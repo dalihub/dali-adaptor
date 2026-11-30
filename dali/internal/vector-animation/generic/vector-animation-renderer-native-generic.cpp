@@ -216,7 +216,8 @@ void VectorAnimationRendererNativeGeneric::OnNotify()
     if(newBuffer)
     {
       memcpy(newBuffer, renderingDataImpl->mBuffer.data(), stride * height);
-      Dali::PixelData pixelData = Dali::PixelData::New(newBuffer, stride * height, width, height, Dali::Pixel::RGBA8888, Dali::PixelData::FREE);
+      // ThorVG rasterizes ABGR8888 with pre-multiplied colors.
+      Dali::PixelData pixelData = Dali::PixelData::New(newBuffer, stride * height, width, height, 0u, Dali::Pixel::RGBA8888, Dali::PixelData::FREE, true);
       renderingDataImpl->mTexture.Upload(pixelData);
     }
   }

@@ -346,6 +346,9 @@ Dali::PixelBuffer VectorImageRenderer::Rasterize(uint32_t width, uint32_t height
 
   Dali::PixelBuffer pixelBuffer = Dali::PixelBuffer::New(width, height, Dali::Pixel::RGBA8888);
 
+  // ThorVG rasterizes ABGR8888 with pre-multiplied colors.
+  pixelBuffer.SetAlphaPreMultiplied(true);
+
 #ifdef THORVG_VERSION_1
   mSwCanvas->sync();
 #else
@@ -405,6 +408,9 @@ Dali::PixelBuffer VectorImageRenderer::Rasterize(uint32_t width, uint32_t height
   if(mParsedImage != nullptr)
   {
     Dali::PixelBuffer pixelBuffer = Dali::PixelBuffer::New(width, height, Dali::Pixel::RGBA8888);
+
+    // The bundled NanoSVG rasterizer leaves the colors pre-multiplied.
+    pixelBuffer.SetAlphaPreMultiplied(true);
 
     float scaleX = static_cast<float>(width) / (mDefaultWidth > 0 ? static_cast<float>(mDefaultWidth) : 1.0f);
     float scaleY = static_cast<float>(height) / (mDefaultHeight > 0 ? static_cast<float>(mDefaultHeight) : 1.0f);
