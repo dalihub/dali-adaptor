@@ -33,6 +33,7 @@ namespace
 {
 struct LocaleState
 {
+  std::string locale;
   std::string languageCode;
   std::string localeName;
 };
@@ -57,6 +58,11 @@ void EnsureLocale()
   }
 }
 
+const std::string& GetLocale()
+{
+  return GetState().locale;
+}
+
 const std::string& GetLanguageCode()
 {
   return GetState().languageCode;
@@ -69,6 +75,8 @@ const std::string& GetLocaleName()
 
 void SetLocale(const std::string& locale)
 {
+  GetState().locale = locale;
+
   // To unify the tizen system locale and format, remove the string after the dot.
   std::istringstream stringStreamFull(locale);
   stringStreamFull.imbue(std::locale::classic());

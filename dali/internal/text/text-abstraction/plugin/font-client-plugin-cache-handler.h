@@ -18,6 +18,9 @@
  *
  */
 
+// EXTERNAL INCLUDES
+#include <list>
+
 // INTERNAL INCLUDES
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-rasterizer.h>
 #include <dali/internal/text/text-abstraction/plugin/font-client-plugin-impl.h>
@@ -33,9 +36,10 @@ struct FontClient::Plugin::CacheHandler
 {
 public:
   /**
-   * Constructor.
+   * @brief Creates caches using the owning thread's system locale snapshot.
+   * @param[in] systemLocale Initial locale used for system-default selection.
    */
-  CacheHandler();
+  explicit CacheHandler(const std::string& systemLocale);
 
   /**
    * Default destructor.
@@ -50,31 +54,135 @@ public: // Public struct
   using EllipsisCacheIndex = FontId;
 
   /**
-   * @brief Index of FontCache container.
+   * @brief Physical lookup key, independent of language and resource residency.
+   * Variation hashes retain the existing matching semantics.
+   */
+  struct FontIdentityKey
+  {
+    const FontPath* path{nullptr}; ///< Borrowed from mFontFileMetadata until full clear.
+    PointSize26Dot6 requestedPointSize{0};
+    FaceIndex       faceIndex{0u};
+    std::size_t     variationsHash{0u};
+
+    bool operator==(const FontIdentityKey& rhs) const noexcept
+    {
+      return path == rhs.path && requestedPointSize == rhs.requestedPointSize && faceIndex == rhs.faceIndex &&
+             variationsHash == rhs.variationsHash;
+    }
+  };
+
+  /**
+   * @brief Hash for the physical identity reverse lookup.
+   */
+  struct FontIdentityKeyHash
+  {
+    std::size_t operator()(const FontIdentityKey& key) const noexcept
+    {
+      auto hash = std::hash<const FontPath*>{}(key.path);
+      for(auto value : {std::size_t(key.requestedPointSize), std::size_t(key.faceIndex), key.variationsHash})
+      {
+        hash ^= value + 0x9e3779b9u + (hash << 6u) + (hash >> 2u);
+      }
+      return hash;
+    }
+  };
+
+  /**
+   * @brief Actual coordinates shared by sizes with identical variations.
+   */
+  struct FontVariations
+  {
+    std::vector<FT_Fixed>       freeTypeCoords;
+    std::vector<hb_variation_t> harfBuzzVariations;
+  };
+
+  /**
+   * @brief Identity survives description LRU eviction; the face item may be absent.
+   * Full clear invalidates identities without reusing their numeric IDs.
    */
   struct FontIdCacheItem
   {
-    FontDescription::Type type;  ///< The type of font.
-    FontCacheIndex        index; ///< Index to the cache of fonts for the specified type. Face or Bitmap
+    FontIdentityKey       key;
+    const FontVariations* variations{nullptr};   ///< Borrowed from the file metadata until full clear.
+    FontMetrics           metrics;               ///< Original metrics, preserved under the existing SetDpi contract.
+    FontDescription::Type type;                  ///< The type of font.
+    PointSize26Dot6       pointSize{0};          ///< Effective size after atlas limitation.
+    FontDescriptionId     descriptionId{0u};     ///< First resolved description and charset; stable until full clear.
+    FontDescriptionId     descriptionSizeId{0u}; ///< Active description-size LRU alias, retained for restoration.
+    int                   fixedSizeIndex{0};
+    uint32_t              descriptionSizeReferences{0u}; ///< Number of LRU entries; not consumer ownership.
+    uint32_t              horizontalDpi{0u};             ///< DPI at the last HarfBuzz creation.
+    uint32_t              verticalDpi{0u};
+    int                   harfBuzzScaleX{0}; ///< Preserve the original shaping scale across resource eviction.
+    int                   harfBuzzScaleY{0};
+    bool                  descriptionSizeManaged{false}; ///< Resource follows the description-size LRU.
+    bool                  harfBuzzScaleCached{false};
   };
 
   /**
-   * @brief Caches an list of fallback fonts for a given font-description
+   * @brief One owned description and coverage reference shared by this client's lists.
+   * Slots remain addressable by index across vector growth. An unreferenced slot is
+   * recycled only after its strings and charset are released. No resource is loaded here.
+   */
+  struct FallbackCandidate
+  {
+    FallbackCandidate() = default;
+    ~FallbackCandidate();
+    FallbackCandidate(FallbackCandidate&& other) noexcept;
+    FallbackCandidate& operator=(FallbackCandidate&& other) noexcept;
+    FallbackCandidate(const FallbackCandidate&)            = delete;
+    FallbackCandidate& operator=(const FallbackCandidate&) = delete;
+
+    FontDescription     description;
+    FcCharSet*          characterSet{nullptr};
+    std::size_t         hash{0u};
+    uint32_t            references{0u}; ///< One reference per ordered occurrence.
+    FallbackCandidateId next{0u};       ///< Hash chain when live; free-slot chain otherwise.
+  };
+
+  /**
+   * @brief Selection key; file path and font type do not participate in matching.
+   */
+  struct FontSelectionQuery
+  {
+    FontSelectionQuery() = default;
+    FontSelectionQuery(const FontDescription& description, const std::string& language);
+    bool Matches(const FontDescription& description, const std::string& requestLanguage) const
+    {
+      return language == requestLanguage && width == description.width && weight == description.weight &&
+             slant == description.slant && family == description.family;
+    }
+
+    std::string      language;
+    FontFamily       family;
+    FontWidth::Type  width{FontWidth::NONE};
+    FontWeight::Type weight{FontWeight::NONE};
+    FontSlant::Type  slant{FontSlant::NONE};
+  };
+
+  /**
+   * @brief Complete query and its ordered candidate references. Moves never copy strings.
+   * CacheHandler releases occurrences before erase/clear. The destructor does not
+   * release them; swap-based move assignment requires an already released target.
    */
   struct FallbackCacheItem
   {
-    FallbackCacheItem(FontDescription&& fontDescription, FontList* fallbackFonts, CharacterSetList* characterSets);
+    FallbackCacheItem(const FontDescription& description, const std::string& language);
+    FallbackCacheItem(FallbackCacheItem&& other) noexcept;
+    FallbackCacheItem& operator=(FallbackCacheItem&& other) noexcept;
+    FallbackCacheItem(const FallbackCacheItem&)            = delete;
+    FallbackCacheItem& operator=(const FallbackCacheItem&) = delete;
 
-    FontDescription   fontDescription; ///< The font description.
-    FontList*         fallbackFonts;   ///< The list of fallback fonts for the given font-description.
-    CharacterSetList* characterSets;   ///< The list of character sets for the given font-description.
+    FontSelectionQuery query;
+    FallbackFontList   fallbackFonts;
   };
 
   /**
-   * @brief Caches an glyph informations of ellipsis character per each point size.
+   * @brief Caches ellipsis selection by point size and canonical language.
    */
   struct EllipsisItem
   {
+    std::string        language; ///< Canonical selection language; empty means system defaults.
     PointSize26Dot6    requestedPointSize;
     EllipsisCacheIndex index;
     GlyphInfo          glyph;
@@ -85,13 +193,12 @@ public: // Public struct
    */
   struct FontDescriptionCacheItem
   {
-    FontDescriptionCacheItem(const FontDescription& fontDescription,
-                             FontDescriptionId      index);
-    FontDescriptionCacheItem(FontDescription&& fontDescription,
-                             FontDescriptionId index);
+    FontDescriptionCacheItem(const FontDescription& description,
+                             FontDescriptionId      index,
+                             const std::string&     language);
 
-    FontDescription   fontDescription; ///< The font description.
-    FontDescriptionId index;           ///< Index to the vector of font descriptions.
+    FontSelectionQuery query;
+    FontDescriptionId  index; ///< Index to the vector of physical descriptions.
   };
 
   /**
@@ -133,17 +240,18 @@ public: // Public struct
 
 public: // Clear cache public
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::Plugin::ClearCache()
+   * @copydoc Dali::TextAbstraction::FontClient::ClearCache()
    */
   void ClearCache();
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::Plugin::ClearCacheOnLocaleChanged()
+   * @brief Refreshes system selections and releases reconstructible font resources.
+   * @param[in] systemLocale The owning context's system locale snapshot.
    */
-  void ClearCacheOnLocaleChanged();
+  void ClearCacheOnLocaleChanged(const std::string& systemLocale);
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::Plugin::ResetSystemDefaults()
+   * @copydoc Dali::TextAbstraction::FontClient::ResetSystemDefaults()
    */
   void ResetSystemDefaults();
 
@@ -157,18 +265,6 @@ private: // Clear cache private
    * @brief Free the resources allocated in the fallback cache.
    */
   void ClearFallbackCache();
-
-  /**
-   * @brief Free the resources allocated in charset cache.
-   */
-  void ClearCharacterSet();
-
-private:
-  /**
-   * @brief Crate the charset resouces by default font and Fallback caches.
-   * @pre We should call this API only one times after ClearCharacterSet().
-   */
-  void CreateCharacterSet();
 
 public: // Find & Cache
   // System / Default
@@ -193,63 +289,120 @@ public: // Find & Cache
   // Validate
 
   /**
-   * @brief Finds in the cache a cluster 'font family, font width, font weight, font slant'
-   * If there is one, it writes the index to the vector with font descriptions in the param @p validatedFontId.
+   * @brief Looks up a validated description by family, style and request language.
    *
    * @param[in] fontDescription The font to validate.
-   * @param[out] validatedFontId The index to the vector with font descriptions.
+   * @param[out] validatedFontId One-based description ID, or zero on a cache miss.
+   * @param[in] language Canonical request language; empty uses system defaults.
    *
-   * @return @e true if the pair is found.
+   * @return True if the query is cached.
    */
   bool FindValidatedFont(const FontDescription& fontDescription,
-                         FontDescriptionId&     validatedFontId);
+                         FontDescriptionId&     validatedFontId,
+                         const std::string&     language);
 
   /**
    * @brief Validate a font description.
    *
    * @param[in] fontDescription The font to validate.
-   * @param[out] fontDescriptionId Result of validation
+   * @param[out] fontDescriptionId One-based description ID, or zero if validation fails.
+   * @param[in] language Canonical request language; empty uses system defaults.
    */
   void ValidateFont(const FontDescription& fontDescription,
-                    FontDescriptionId&     fontDescriptionId);
+                    FontDescriptionId&     fontDescriptionId,
+                    const std::string&     language);
 
   /**
-   * @brief Cache in the descrption and validate id information
-   * @note We use std::move operation to fontDescription.
+   * @brief Caches the association between a query and its validated description.
    *
    * @param[in] fontDescription The font to validate.
-   * @param[in] validatedFontId The index to the vector with font descriptions.
+   * @param[in] validatedFontId One-based ID of the validated description.
+   * @param[in] language Canonical request language; empty uses system defaults.
    */
-  void CacheValidateFont(FontDescription&& fontDescription,
-                         FontDescriptionId validatedFontId);
+  void CacheValidateFont(const FontDescription& fontDescription,
+                         FontDescriptionId      validatedFontId,
+                         const std::string&     language);
+
+  /**
+   * @brief Returns the client-owned configuration, initialized lazily.
+   * @return Null on failure; callers must not substitute the global configuration.
+   * @note Reuse the normalized or fallback configuration until the next explicit reload.
+   * @note All access is serialized by the owning FontClient thread. All languages share this config.
+   */
+  FcConfig* GetFontConfig();
+
+  /**
+   * @brief Clears selection metadata while preserving physical fonts.
+   * @param[in] systemOnly Whether to preserve explicit-language selections.
+   */
+  void ClearSelectionCache(bool systemOnly);
+
+  /**
+   * @brief Interns a physical face description in the existing description cache.
+   * @param[in] description Physical file and style.
+   * @param[in] characterSet Borrowed character set, or nullptr if unavailable. Only new entries acquire a reference.
+   * @return Stable one-based description index until a full cache clear.
+   */
+  FontDescriptionId CachePhysicalDescription(const FontDescription& description, FcCharSet* characterSet);
 
   // Fallback
 
   /**
-   * @brief Finds a fallback font list from the cache for a given font-description
-   *
-   * @param[in] fontDescription The font to validate.
-   * @param[out] fontList A valid pointer to a font list, or @e nullptr if not found.
-   * @param[out] characterSetList A valid pointer to a character set list, or @e nullptr if not found.
-   *
-   * @return Whether the fallback font list has been found.
+   * @brief Finds ordered candidates for the unchanged language/family/style query.
+   * @param[in] fontDescription Requested family and style.
+   * @param[out] fontList Borrowed until the next fallback cache mutation; null on a miss.
+   * @param[in] language Canonical language; empty selects system defaults.
+   * @return True if the complete query is cached.
    */
-  bool FindFallbackFontList(const FontDescription& fontDescription,
-                            FontList*&             fontList,
-                            CharacterSetList*&     characterSetList) const;
+  bool FindFallbackFontList(const FontDescription&   fontDescription,
+                            const FallbackFontList*& fontList,
+                            const std::string&       language) const;
 
   /**
-   * @brief Cache a fallback font list for a given font-description
-   * @note We use std::move operation to fontDescription.
-   *
-   * @param[in] fontDescription The font to validate.
-   * @param[out] fontListA valid pointer to a font list.
-   * @param[out] characterSetList A valid pointer to a character set list.
+   * @brief Publishes a complete query on the owning thread; failures leave existing lists intact.
+   * @param[in] fontDescription Requested family and style.
+   * @param[out] fontList Borrowed until the next fallback cache mutation; null on failure.
+   * @param[in] language Canonical language; empty selects system defaults.
    */
-  void CacheFallbackFontList(FontDescription&&  fontDescription,
-                             FontList*&         fontList,
-                             CharacterSetList*& characterSetList);
+  void CacheFallbackFontList(const FontDescription&   fontDescription,
+                             const FallbackFontList*& fontList,
+                             const std::string&       language);
 
+  /**
+   * @brief Copies descriptions at the public FontList boundary, reusing output storage.
+   * @param[out] fonts Independent descriptions in the original candidate order.
+   */
+  void CopyDefaultFonts(FontList& fonts) const;
+
+private:
+  /**
+   * @brief Releases every occurrence; never allocates. Also used by cold-path rollback.
+   */
+  void ReleaseFallbackList(FallbackFontList& fonts) noexcept;
+
+  /**
+   * @brief Registers borrowed metadata on the cold path, acquiring an owned charset reference.
+   * Full description and coverage equality are checked even when the hash matches.
+   * No FontId, physical-description entry, face, size, or glyph is created.
+   */
+  FallbackCandidateId RegisterFallbackCandidate(const char*           path,
+                                                const char*           family,
+                                                FontWidth::Type       width,
+                                                FontWeight::Type      weight,
+                                                FontSlant::Type       slant,
+                                                FontDescription::Type type,
+                                                FcCharSet*            characterSet);
+
+  // Appends a sorted list; the caller owns rollback of every appended reference.
+  bool SetFontList(FcConfig*              config,
+                   const FontDescription& description,
+                   FallbackFontList&      fonts,
+                   const std::string&     locale,
+                   bool                   explicitLanguage);
+  void RehashFallbackCandidates(size_t bucketCount);
+  void ReleaseFallbackCandidate(FallbackCandidateId id);
+
+public:
   // Font / FontFace
 
   /**
@@ -301,9 +454,46 @@ public: // Find & Cache
    * @note We use std::move operation to cache item.
    *
    * @param[in] fontFaceCacheItem Font face cache item.
-   * @return FontId of newly inserted font cache item.
+   * @param[in] requestedPointSize Caller size before atlas limitation.
+   * @param[in] restoredFontId Existing identity to restore, or zero to issue a new ID.
+   * @return The new or restored FontId, or zero if registration fails.
    */
-  FontId CacheFontFaceCacheItem(FontFaceCacheItem&& fontFaceCacheItem);
+  FontId CacheFontFaceCacheItem(FontFaceCacheItem&& fontFaceCacheItem,
+                                PointSize26Dot6     requestedPointSize,
+                                FontId              restoredFontId = 0u);
+
+  // Fixed bitmap resources ignore variations, but their stable request key must
+  // retain the caller's hash. Keep the existing entry point for ABI compatibility.
+  FontId CacheFontFaceCacheItem(FontFaceCacheItem&& fontFaceCacheItem,
+                                PointSize26Dot6     requestedPointSize,
+                                FontId              restoredFontId,
+                                std::size_t         requestedVariationsHash);
+
+  /**
+   * @brief Register or restore a resource using the existing description-size LRU.
+   * @param[in] key Description lookup key.
+   * @param[in] fontCacheIndex Zero-based stable identity index.
+   */
+  void CacheFontDescriptionSize(const FontDescriptionSizeCacheKey& key, FontCacheIndex fontCacheIndex);
+
+  /**
+   * @brief Mark a resident resource's existing lookup entry as recently used.
+   * @param[in] fontCacheIndex The stable zero-based font cache key.
+   * @param[in] identity Resident identity; direct-path-only resources are not admitted.
+   */
+  void TouchFontFace(FontCacheIndex fontCacheIndex, const FontIdCacheItem& identity);
+
+  /**
+   * @brief Retain a resource while any description lookup entry refers to it.
+   * @param[in] fontCacheIndex Identity whose lookup entry was removed or replaced.
+   */
+  void ReconcileFontFace(FontCacheIndex fontCacheIndex);
+
+  /**
+   * @brief Roll back an identity that could not be returned to its caller.
+   * @param[in] fontId Newly created identity; never an already issued FontId.
+   */
+  void DiscardFontId(FontId fontId);
 
   /**
    * @brief Caches a font path.
@@ -319,14 +509,15 @@ public: // Find & Cache
   // Ellipsis
 
   /**
-   * @brief Finds an ellipsis cache for a given point size
-   *
-   * @param[in] requestedPointSize Requested point size.
-   * @param[out] ellipsisCacheIndex The index of cached ellipsis.
-   *
-   * @return Whether the ellipsis has been found.
+   * @brief Finds cached ellipsis metrics selected for the requested language and size.
+   * @param[in] requestedPointSize Requested size in 26.6 points.
+   * @param[out] ellipsisCacheIndex Cache index when found.
+   * @param[in] language Canonical language; empty means system defaults.
+   * @return True if an entry matches both query fields.
    */
-  bool FindEllipsis(PointSize26Dot6 requestedPointSize, EllipsisCacheIndex& ellipsisCacheIndex) const;
+  bool FindEllipsis(PointSize26Dot6     requestedPointSize,
+                    EllipsisCacheIndex& ellipsisCacheIndex,
+                    const std::string&  language) const;
 
   /**
    * @brief Cache an ellipsis item
@@ -458,17 +649,26 @@ private:
 
   using DescriptionCacheContainer = LRUCacheContainer<FontDescriptionSizeCacheKey, FontCacheIndex, FontDescriptionSizeCacheKeyHash>;
 
-public:                                    // Cache container list
-  FcConfig*       mFontConfig;             ///< A handle to a FontConfig library instance.
+public:                                          // Cache container list
+  FcConfig*       mFontConfig;                   ///< A handle to a FontConfig library instance.
+  std::string     mSystemLocale;                 ///< Raw owner snapshot; system queries retain Fontconfig default-language substitution.
+  bool            mFontConfigReloadNeeded{true}; ///< Set by a system-font/configuration change, not a locale change.
   FontDescription mDefaultFontDescription; ///< Cached default font from the system
 
-  FontList         mSystemFonts;              ///< Cached system fonts.
-  FontList         mDefaultFonts;             ///< Cached default fonts.
-  CharacterSetList mDefaultFontCharacterSets; ///< Cached default fonts character set.
+  FontList                         mSystemFonts;  ///< Cached system fonts.
+  FallbackFontList                 mDefaultFonts; ///< Default order, sharing only metadata with other lists in this client.
+  std::vector<FallbackCandidate>   mFallbackCandidates;
+  std::vector<FallbackCandidateId> mFallbackCandidateBuckets; ///< Cold-path chained hash, lazily allocated.
+  FallbackCandidateId              mFreeFallbackCandidate{0u};
+  uint32_t                         mLiveFallbackCandidates{0u};
 
   std::vector<FallbackCacheItem> mFallbackCache; ///< Cached fallback font lists.
 
-  std::unordered_map<FontId, FontIdCacheItem>             mFontIdCache;     ///< Caches from FontId to FontCacheIndex.
+  std::unordered_map<FontId, FontIdCacheItem> mFontIdCache; ///< Stable metadata keyed by external FontId minus one.
+  std::unordered_map<FontPath, std::list<FontVariations>>
+    mFontFileMetadata; ///< Shared paths and variation coordinates, retained until full clear.
+  std::unordered_map<FontIdentityKey, FontId, FontIdentityKeyHash>
+                                                          mFontIdentityCache; ///< Physical identity to external FontId; no language key.
   std::unordered_map<FontCacheIndex, FontFaceCacheItem>   mFontFaceCache;   ///< Caches the FreeType face and font metrics of the triplet 'path to the font file name, font point size and face index'.
   std::unordered_map<FontCacheIndex, BitmapFontCacheItem> mBitmapFontCache; ///< Stores bitmap fonts.
 
@@ -478,7 +678,7 @@ public:                                    // Cache container list
 
   DescriptionCacheContainer mFontDescriptionSizeCache; ///< LRU Cache container of glyph
 
-  std::vector<EllipsisItem>         mEllipsisCache;     ///< Caches ellipsis glyphs for a particular point size.
+  std::vector<EllipsisItem>         mEllipsisCache;     ///< Caches ellipsis glyphs by point size and language.
   std::vector<PixelBufferCacheItem> mPixelBufferCache;  ///< Caches the pixel buffer of a url.
   std::vector<EmbeddedItem>         mEmbeddedItemCache; ///< Cache embedded items.
 
@@ -487,15 +687,17 @@ public:                                    // Cache container list
   std::unique_ptr<GlyphCacheManager>        mGlyphCacheManager;        ///< The glyph cache manager. It will cache this face's glyphs.
   std::unique_ptr<ColorGlyphColrRasterizer> mColorGlyphColrRasterizer; ///< COLRv1 paint bounds/rasterization helper.
 
-private:                                         // Member value
-  FontDescription   mLatestFoundFontDescription; ///< Latest found font description and id in FindValidatedFont()
-  FontDescriptionId mLatestFoundFontDescriptionId;
+private:                                                           // Member value
+  size_t mLatestValidatedFont{std::numeric_limits<size_t>::max()}; ///< Vector index, invalidated before selection erase.
 
   FontDescriptionSizeCacheKey mLatestFoundCacheKey; ///< Latest found font description and id in FindFont()
   FontCacheIndex              mLatestFoundCacheIndex;
 
-  uint32_t mFontCacheCount;
-  bool     mDefaultFontDescriptionCached : 1; ///< Whether the default font is cached or not
+  uint32_t       mFontCacheCount;
+  FontCacheIndex mLatestUsedFont{
+    std::numeric_limits<FontCacheIndex>::max()}; ///< Avoid repeated recency updates within a font run.
+  bool mDefaultFontDescriptionCached : 1;        ///< Whether the default font is cached or not
+  bool mDefaultFontsCached : 1;                  ///< A successful empty list is cached too.
 };
 
 } //namespace DALI_NAMESPACE::TextAbstraction::Internal

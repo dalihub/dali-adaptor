@@ -47,32 +47,6 @@
 
 Dali::Integration::Log::Filter* gFontClientLogFilter = Dali::Integration::Log::Filter::New(Debug::NoLogging, false, "LOG_FONT_CLIENT");
 
-#define FONT_LOG_DESCRIPTION(fontDescription, prefix)                                                                            \
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, #prefix "  description; family : [%s]\n", fontDescription.family.c_str()); \
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose,                                                                            \
-                "                 path : [%s]\n"                                                                                 \
-                "                width : [%s]\n"                                                                                 \
-                "               weight : [%s]\n"                                                                                 \
-                "                slant : [%s]\n\n",                                                                              \
-                fontDescription.path.c_str(),                                                                                    \
-                FontWidth::Name[fontDescription.width],                                                                          \
-                FontWeight::Name[fontDescription.weight],                                                                        \
-                FontSlant::Name[fontDescription.slant])
-
-#define FONT_LOG_REQUEST(charcode, requestedPointSize, preferColor) \
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General,               \
-                "           character : %p\n"                       \
-                "  requestedPointSize : %d\n"                       \
-                "         preferColor : %s\n",                      \
-                charcode,                                           \
-                requestedPointSize,                                 \
-                (preferColor ? "true" : "false"))
-
-#else
-
-#define FONT_LOG_DESCRIPTION(fontDescription, prefix)
-#define FONT_LOG_REQUEST(charcode, requestedPointSize, preferColor)
-
 #endif
 
 namespace
@@ -208,7 +182,8 @@ int SearchOnProperPointSize(FT_Face& ftFace, FontFaceManager* fontFaceManager, c
 
 FontClient::Plugin::Plugin(TextAbstraction::FontFileManager fontFileManager,
                            unsigned int                     horizontalDpi,
-                           unsigned int                     verticalDpi)
+                           unsigned int                     verticalDpi,
+                           const std::string&               systemLocale)
 : mFreeTypeLibrary(nullptr),
   mFontFileManager(fontFileManager),
   mDpiHorizontal(horizontalDpi),
@@ -217,7 +192,7 @@ FontClient::Plugin::Plugin(TextAbstraction::FontFileManager fontFileManager,
   mIsAtlasLimitationEnabled(TextAbstraction::FontClient::DEFAULT_ATLAS_LIMITATION_ENABLED),
   mCurrentMaximumBlockSizeFitInAtlas(TextAbstraction::FontClient::MAX_SIZE_FIT_IN_ATLAS),
   mVectorFontCache(nullptr),
-  mCacheHandler(new CacheHandler())
+  mCacheHandler(new CacheHandler(systemLocale))
 {
   int error = FT_Init_FreeType(&mFreeTypeLibrary);
   if(FT_Err_Ok != error)
@@ -254,9 +229,9 @@ void FontClient::Plugin::ClearCache() const
   mCacheHandler->ClearCache();
 }
 
-void FontClient::Plugin::ClearCacheOnLocaleChanged() const
+void FontClient::Plugin::ClearCacheOnLocaleChanged(const std::string& systemLocale) const
 {
-  mCacheHandler->ClearCacheOnLocaleChanged();
+  mCacheHandler->ClearCacheOnLocaleChanged(systemLocale);
 }
 
 void FontClient::Plugin::SetDpi(unsigned int horizontalDpi,
@@ -364,8 +339,7 @@ void FontClient::Plugin::FontPreCache(const FontFamilyList& fallbackFamilyList, 
       return;
     }
 
-    FontList*         fontList          = nullptr;
-    CharacterSetList* characterSetList  = nullptr;
+    const FallbackFontList* fontList          = nullptr;
     FontDescriptionId fontDescriptionId = 0u;
     FontDescription   fontDescription;
     fontDescription.family = FontFamily(fallbackFont);
@@ -373,17 +347,16 @@ void FontClient::Plugin::FontPreCache(const FontFamilyList& fallbackFamilyList, 
     fontDescription.width  = DefaultFontWidth();
     fontDescription.slant  = DefaultFontSlant();
 
-    if(!mCacheHandler->FindFallbackFontList(fontDescription, fontList, characterSetList))
+    if(!mCacheHandler->FindFallbackFontList(fontDescription, fontList, {}))
     {
-      FontDescription copiedFontDescription = fontDescription;
-      mCacheHandler->CacheFallbackFontList(std::move(copiedFontDescription), fontList, characterSetList);
+      mCacheHandler->CacheFallbackFontList(fontDescription, fontList, {});
     }
-    if(!mCacheHandler->FindValidatedFont(fontDescription, fontDescriptionId))
+    if(!mCacheHandler->FindValidatedFont(fontDescription, fontDescriptionId, {}))
     {
-      mCacheHandler->ValidateFont(fontDescription, fontDescriptionId);
+      mCacheHandler->ValidateFont(fontDescription, fontDescriptionId, {});
     }
 
-    if(extraFamilyList.empty() && localeFamily.empty())
+    if(!fontList || (extraFamilyList.empty() && localeFamily.empty()))
     {
       continue;
     }
@@ -395,14 +368,17 @@ void FontClient::Plugin::FontPreCache(const FontFamilyList& fallbackFamilyList, 
       familyList.push_back(localeFamily);
     }
 
-    for(const auto& font : *fontList)
+    for(auto candidateId : *fontList)
     {
+      // Validation only updates physical/validated descriptions. It cannot add
+      // fallback queries or move the borrowed list and candidate below.
+      const auto& font = mCacheHandler->mFallbackCandidates[candidateId - 1u].description;
       auto it = std::find(familyList.begin(), familyList.end(), font.family);
       if(it != familyList.end())
       {
-        if(!mCacheHandler->FindValidatedFont(font, fontDescriptionId))
+        if(!mCacheHandler->FindValidatedFont(font, fontDescriptionId, {}))
         {
-          mCacheHandler->ValidateFont(font, fontDescriptionId);
+          mCacheHandler->ValidateFont(font, fontDescriptionId, {});
         }
         familyList.erase(it);
       }
@@ -416,14 +392,29 @@ void FontClient::Plugin::InitDefaultFontDescription() const
   mCacheHandler->InitDefaultFontDescription();
 }
 
-void FontClient::Plugin::GetDefaultPlatformFontDescription(FontDescription& fontDescription) const
+void FontClient::Plugin::GetDefaultPlatformFontDescription(FontDescription&   fontDescription,
+                                                           const std::string& language) const
 {
-  DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
-
-  mCacheHandler->InitDefaultFontDescription();
-  fontDescription = mCacheHandler->mDefaultFontDescription;
-
-  FONT_LOG_DESCRIPTION(fontDescription, "");
+  if(language.empty())
+  {
+    mCacheHandler->InitDefaultFontDescription();
+    fontDescription = mCacheHandler->mDefaultFontDescription;
+    return;
+  }
+  const FontDescription request;
+  FontDescriptionId     id = 0u;
+  if(!mCacheHandler->FindValidatedFont(request, id, language))
+  {
+    mCacheHandler->ValidateFont(request, id, language);
+  }
+  if(id)
+  {
+    fontDescription = mCacheHandler->mFontDescriptionCache[id - 1u];
+  }
+  else
+  {
+    fontDescription = FontDescription();
+  }
 }
 
 void FontClient::Plugin::GetDefaultFonts(FontList& defaultFonts) const
@@ -431,7 +422,7 @@ void FontClient::Plugin::GetDefaultFonts(FontList& defaultFonts) const
   DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
 
   mCacheHandler->InitDefaultFonts();
-  defaultFonts = mCacheHandler->mDefaultFonts;
+  mCacheHandler->CopyDefaultFonts(defaultFonts);
 
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  number of default fonts : [%d]\n", mCacheHandler->mDefaultFonts.size());
 }
@@ -452,33 +443,25 @@ void FontClient::Plugin::GetDescription(FontId           fontId,
   DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  font id : %d\n", fontId);
 
-  if(mCacheHandler->IsFontIdCacheItemExist(fontId - 1u))
+  const auto identity = mCacheHandler->mFontIdCache.find(fontId - 1u);
+  if(identity != mCacheHandler->mFontIdCache.end())
   {
-    const auto& fontIdCacheItem = mCacheHandler->FindFontIdCacheItem(fontId - 1u);
+    const auto& fontIdCacheItem = identity->second;
     switch(fontIdCacheItem.type)
     {
       case FontDescription::FACE_FONT:
       {
-        for(auto it = mCacheHandler->mFontDescriptionSizeCache.Begin();
-            it != mCacheHandler->mFontDescriptionSizeCache.End();
-            it++)
+        if(fontIdCacheItem.descriptionId != 0u)
         {
-          const auto& item = mCacheHandler->mFontDescriptionSizeCache.GetElement(it);
-          if(item == fontIdCacheItem.index)
-          {
-            const auto& key = mCacheHandler->mFontDescriptionSizeCache.GetKey(it);
-            fontDescription = *(mCacheHandler->mFontDescriptionCache.begin() + key.fontDescriptionId - 1u);
-
-            FONT_LOG_DESCRIPTION(fontDescription, "");
-            return;
-          }
+          fontDescription = mCacheHandler->mFontDescriptionCache[fontIdCacheItem.descriptionId - 1u];
+          return;
         }
         break;
       }
       case FontDescription::BITMAP_FONT:
       {
         fontDescription.type = FontDescription::BITMAP_FONT;
-        auto it              = mCacheHandler->mBitmapFontCache.find(fontIdCacheItem.index);
+        auto it              = mCacheHandler->mBitmapFontCache.find(fontId - 1u);
         if(it != mCacheHandler->mBitmapFontCache.end())
         {
           fontDescription.family = it->second.font.name;
@@ -502,11 +485,13 @@ PointSize26Dot6 FontClient::Plugin::GetPointSize(FontId fontId) const
   DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  font id : %d\n", fontId);
 
-  PointSize26Dot6               pointSize     = TextAbstraction::FontClient::DEFAULT_POINT_SIZE;
-  const FontCacheItemInterface* fontCacheItem = GetCachedFontItem(fontId);
-  if(fontCacheItem != nullptr)
+  PointSize26Dot6 pointSize = TextAbstraction::FontClient::DEFAULT_POINT_SIZE;
+  const auto      identity  = mCacheHandler->mFontIdCache.find(fontId - 1u);
+  if(identity != mCacheHandler->mFontIdCache.end())
   {
-    pointSize = fontCacheItem->GetPointSize();
+    pointSize = identity->second.type == FontDescription::FACE_FONT
+                  ? identity->second.pointSize
+                  : mCacheHandler->FindBitmapFontCacheItem(identity->first).GetPointSize();
   }
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  point size : %d\n", pointSize);
 
@@ -532,18 +517,38 @@ bool FontClient::Plugin::IsCharacterSupportedByFont(FontId fontId, Character cha
 
 const FontCacheItemInterface* FontClient::Plugin::GetCachedFontItem(FontId fontId) const
 {
-  if(mCacheHandler->IsFontIdCacheItemExist(fontId - 1u))
+  const auto identity = mCacheHandler->mFontIdCache.find(fontId - 1u);
+  if(identity != mCacheHandler->mFontIdCache.end())
   {
-    const auto& fontIdCacheItem = mCacheHandler->FindFontIdCacheItem(fontId - 1u);
+    const auto& fontIdCacheItem = identity->second;
     switch(fontIdCacheItem.type)
     {
       case FontDescription::FACE_FONT:
       {
-        return &mCacheHandler->FindFontFaceCacheItem(fontIdCacheItem.index);
+        auto item = mCacheHandler->mFontFaceCache.find(fontId - 1u);
+        if(item == mCacheHandler->mFontFaceCache.end())
+        {
+          try
+          {
+            if(CreateFont(*fontIdCacheItem.key.path, fontIdCacheItem.pointSize, fontIdCacheItem.key.faceIndex, false,
+                          nullptr, fontId) == 0u)
+            {
+              return nullptr;
+            }
+          }
+          catch(const std::bad_alloc&)
+          {
+            DALI_LOG_ERROR("Failed to recreate FontId %u: allocation failed\n", fontId);
+            return nullptr;
+          }
+          item = mCacheHandler->mFontFaceCache.find(fontId - 1u);
+        }
+        mCacheHandler->TouchFontFace(identity->first, fontIdCacheItem);
+        return &item->second;
       }
       case FontDescription::BITMAP_FONT:
       {
-        return &mCacheHandler->FindBitmapFontCacheItem(fontIdCacheItem.index);
+        return &mCacheHandler->FindBitmapFontCacheItem(fontId - 1u);
       }
       default:
       {
@@ -554,133 +559,131 @@ const FontCacheItemInterface* FontClient::Plugin::GetCachedFontItem(FontId fontI
   return nullptr;
 }
 
-FontId FontClient::Plugin::FindFontForCharacter(const FontList&         fontList,
-                                                const CharacterSetList& characterSetList,
+FontId FontClient::Plugin::FindFontForCharacter(const FallbackFontList& fonts,
                                                 Character               character,
                                                 PointSize26Dot6         requestedPointSize,
-                                                bool                    preferColor) const
+                                                bool                    preferColor,
+                                                const std::string&      language) const
 {
-  DALI_ASSERT_DEBUG((fontList.size() == characterSetList.Count()) && "FontClient::Plugin::FindFontForCharacter. Different number of fonts and character sets.");
-  DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "           character : %p\n", character);
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  requestedPointSize : %d\n", requestedPointSize);
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "         preferColor : %s\n", (preferColor ? "true" : "false"));
-
-  FontId fontId     = 0u;
-  bool   foundColor = false;
-
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  number of fonts : %d\n", fontList.size());
-
-  // Traverse the list of fonts.
-  // Check for each font if supports the character.
-  for(uint32_t index = 0u, numberOfFonts = static_cast<uint32_t>(fontList.size()); index < numberOfFonts; ++index)
+  FontId fontId            = 0u;
+  bool   checkRetainedFont = false;
+  for(auto candidateId : fonts)
   {
-    const FontDescription& description  = fontList[index];
-    const FcCharSet* const characterSet = characterSetList[index];
-
-    FONT_LOG_DESCRIPTION(description, "");
-
-    bool foundInRanges = false;
-    if(nullptr != characterSet)
+    const auto&      candidate    = mCacheHandler->mFallbackCandidates[candidateId - 1u];
+    const FcCharSet* characterSet = candidate.characterSet;
+    if(!characterSet || !FcCharSetHasChar(characterSet, character))
     {
-      foundInRanges = FcCharSetHasChar(characterSet, character);
+      continue;
     }
 
-    if(foundInRanges)
+    // Legacy revalidates the family; explicit selection preserves the sorted physical match.
+    // These loading paths do not mutate fallback queries or the candidate pool,
+    // including when a resource load fails and selection advances to the next ID.
+    FontId selected =
+      language.empty()
+        ? GetFontId(candidate.description, requestedPointSize, 0u, nullptr, {})
+        : GetFontIdFromDescription(mCacheHandler->CachePhysicalDescription(candidate.description, candidate.characterSet),
+                                   requestedPointSize, 0u, nullptr);
+    if(selected == 0u)
     {
-      fontId = GetFontId(description, requestedPointSize);
-
-      if(fontId > 0u)
+      continue;
+    }
+    // Reuse the non-color availability lookup when checking legacy revalidation.
+    auto resident = mCacheHandler->mFontFaceCache.end();
+    if(!preferColor)
+    {
+      resident = mCacheHandler->mFontFaceCache.find(selected - 1u);
+    }
+    if(language.empty() &&
+       (resident == mCacheHandler->mFontFaceCache.end() || resident->second.mPath != candidate.description.path))
+    {
+      // Family revalidation can select another file with different coverage.
+      // Preserve that legacy choice only when its physical metadata supports the character.
+      const auto& identity = mCacheHandler->FindFontIdCacheItem(selected - 1u);
+      if(identity.type == FontDescription::FACE_FONT && *identity.key.path != candidate.description.path &&
+         (!identity.descriptionId || !FcCharSetHasChar(mCacheHandler->mCharacterSetCache[identity.descriptionId - 1u], character)))
       {
-        DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "     font id : %d\n", fontId);
-
-        if(preferColor)
+        selected = GetFontIdFromDescription(mCacheHandler->CachePhysicalDescription(candidate.description, candidate.characterSet),
+                                            requestedPointSize, 0u, nullptr);
+        if(selected == 0u)
         {
-          if(mCacheHandler->IsFontIdCacheItemExist(fontId - 1u))
-          {
-            auto                     faceIndex = mCacheHandler->FindFontIdCacheItem(fontId - 1u).index;
-            const FontFaceCacheItem& item      = mCacheHandler->FindFontFaceCacheItem(faceIndex);
-            foundColor                         = item.mHasColorTables;
-          }
-
-          DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  foundColor : %s\n", (foundColor ? "true" : "false"));
+          continue;
         }
-
-        // Keep going unless we prefer a different (color) font.
-        if(!preferColor || foundColor)
+        if(!preferColor)
         {
-          break;
+          resident = mCacheHandler->mFontFaceCache.find(selected - 1u);
         }
       }
     }
+    // A stable identity may outlive its resource. Avoid touching the LRU again
+    // on a non-color resident hit; other cases also include registered bitmap fonts.
+    if(resident != mCacheHandler->mFontFaceCache.end())
+    {
+      fontId = selected;
+      break;
+    }
+    const auto* font = GetCachedFontItem(selected);
+    if(!font)
+    {
+      checkRetainedFont = fontId != 0u;
+      continue;
+    }
+    fontId            = selected;
+    checkRetainedFont = false;
+    if(!preferColor || font->IsColorFont())
+    {
+      break;
+    }
   }
-
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  font id : %d\n", fontId);
+  // Failed later candidates can still change the description LRU. Recheck an
+  // earlier choice only if that search evicted its resource.
+  if(checkRetainedFont && mCacheHandler->mFontFaceCache.find(fontId - 1u) == mCacheHandler->mFontFaceCache.end() &&
+     !GetCachedFontItem(fontId))
+  {
+    return 0u;
+  }
   return fontId;
 }
 
-FontId FontClient::Plugin::FindDefaultFont(Character       charcode,
-                                           PointSize26Dot6 requestedPointSize,
-                                           bool            preferColor) const
+FontId FontClient::Plugin::FindDefaultFont(Character          character,
+                                           PointSize26Dot6    requestedPointSize,
+                                           bool               preferColor,
+                                           const std::string& language) const
 {
-  DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
-  FONT_LOG_REQUEST(charcode, requestedPointSize, preferColor);
-
-  FontId fontId(0);
-
-  // Create the list of default fonts if it has not been created.
-  mCacheHandler->InitDefaultFonts();
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  number of default fonts : %d\n", mCacheHandler->mDefaultFonts.size());
-
-  // Traverse the list of default fonts.
-  // Check for each default font if supports the character.
-  fontId = FindFontForCharacter(mCacheHandler->mDefaultFonts, mCacheHandler->mDefaultFontCharacterSets, charcode, requestedPointSize, preferColor);
-
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  font id : %d\n", fontId);
-  return fontId;
+  if(language.empty())
+  {
+    mCacheHandler->InitDefaultFonts();
+    return FindFontForCharacter(mCacheHandler->mDefaultFonts, character,
+                                requestedPointSize, preferColor, language);
+  }
+  return FindFallbackFont(character, FontDescription(), requestedPointSize, preferColor, language);
 }
 
-FontId FontClient::Plugin::FindFallbackFont(Character              charcode,
-                                            const FontDescription& preferredFontDescription,
+FontId FontClient::Plugin::FindFallbackFont(Character              character,
+                                            const FontDescription& fontDescription,
                                             PointSize26Dot6        requestedPointSize,
-                                            bool                   preferColor) const
+                                            bool                   preferColor,
+                                            const std::string&     language) const
 {
-  DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
-  FONT_LOG_REQUEST(charcode, requestedPointSize, preferColor);
-
-  // The font id to be returned.
-  FontId fontId = 0u;
-
-  FontDescription fontDescription;
-
-  // Fill the font description with the preferred font description and complete with the defaults.
-  fontDescription.family = preferredFontDescription.family.empty() ? DefaultFontFamily() : preferredFontDescription.family;
-  fontDescription.weight = ((FontWeight::NONE == preferredFontDescription.weight) ? DefaultFontWeight() : preferredFontDescription.weight);
-  fontDescription.width  = ((FontWidth::NONE == preferredFontDescription.width) ? DefaultFontWidth() : preferredFontDescription.width);
-  fontDescription.slant  = ((FontSlant::NONE == preferredFontDescription.slant) ? DefaultFontSlant() : preferredFontDescription.slant);
-
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  preferredFontDescription --> fontDescription\n");
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  [%s] --> [%s]\n", preferredFontDescription.family.c_str(), fontDescription.family.c_str());
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  [%s] --> [%s]\n", FontWeight::Name[preferredFontDescription.weight], FontWeight::Name[fontDescription.weight]);
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  [%s] --> [%s]\n", FontWidth::Name[preferredFontDescription.width], FontWidth::Name[fontDescription.width]);
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  [%s] --> [%s]\n", FontSlant::Name[preferredFontDescription.slant], FontSlant::Name[fontDescription.slant]);
-
-  // Check first if the font's description has been queried before.
-  FontList*         fontList         = nullptr;
-  CharacterSetList* characterSetList = nullptr;
-
-  if(!mCacheHandler->FindFallbackFontList(fontDescription, fontList, characterSetList))
+  FontDescription        systemDescription;
+  const FontDescription* query = &fontDescription;
+  if(language.empty())
   {
-    mCacheHandler->CacheFallbackFontList(std::move(fontDescription), fontList, characterSetList);
+    systemDescription.family = fontDescription.family.empty() ? DefaultFontFamily() : fontDescription.family;
+    systemDescription.weight =
+      fontDescription.weight == FontWeight::NONE ? DefaultFontWeight() : fontDescription.weight;
+    systemDescription.width = fontDescription.width == FontWidth::NONE ? DefaultFontWidth() : fontDescription.width;
+    systemDescription.slant = fontDescription.slant == FontSlant::NONE ? DefaultFontSlant() : fontDescription.slant;
+    query                   = &systemDescription;
   }
-
-  if(fontList && characterSetList)
+  const FallbackFontList* fonts = nullptr;
+  if(!mCacheHandler->FindFallbackFontList(*query, fonts, language))
   {
-    fontId = FindFontForCharacter(*fontList, *characterSetList, charcode, requestedPointSize, preferColor);
+    mCacheHandler->CacheFallbackFontList(*query, fonts, language);
   }
-
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  font id : %d\n", fontId);
-  return fontId;
+  return fonts
+           ? FindFontForCharacter(*fonts, character, requestedPointSize, preferColor, language)
+           : 0u;
 }
 
 FontId FontClient::Plugin::GetFontIdByPath(const FontPath& path,
@@ -715,92 +718,84 @@ FontId FontClient::Plugin::GetFontIdByPath(const FontPath& path,
 FontId FontClient::Plugin::GetFontId(const FontDescription& fontDescription,
                                      PointSize26Dot6        requestedPointSize,
                                      FaceIndex              faceIndex,
-                                     Property::Map*         variationsMapPtr) const
+                                     Property::Map*         variationsMapPtr,
+                                     const std::string&     language) const
 {
-  DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
-  FONT_LOG_DESCRIPTION(fontDescription, "");
-
-  // Special case when font Description don't have family information.
-  // In this case, we just use default description family and path.
-  const FontDescription& realFontDescription = fontDescription.family.empty() ? FontDescription(mCacheHandler->mDefaultFontDescription.path,
-                                                                                                mCacheHandler->mDefaultFontDescription.family,
-                                                                                                fontDescription.width,
-                                                                                                fontDescription.weight,
-                                                                                                fontDescription.slant,
-                                                                                                fontDescription.type)
-                                                                              : fontDescription;
-
-  FONT_LOG_DESCRIPTION(realFontDescription, "");
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "   requestedPointSize : %d\n", requestedPointSize);
-
-  // This method uses three vectors which caches:
-  // * The bitmap font cache
-  // * Pairs of non validated font descriptions and an index to a vector with paths to font file names.
-  // * The path to font file names.
-  // * The font ids of pairs 'font point size, index to the vector with paths to font file names'.
-
-  // 1) Checks if the font description matches with a previously loaded bitmap font.
-  //    Returns if a font is found.
-  // 2) Checks in the cache if the font's description has been validated before.
-  //    If it was it gets an index to the vector with paths to font file names. Otherwise,
-  //    retrieves using font config a path to a font file name which matches with the
-  //    font's description. The path is stored in the cache.
-  //
-  // 3) Checks in the cache if the pair 'font point size, index to the vector with paths to
-  //    font file names' exists. If exists, it gets the font id. If it doesn't it calls
-  //    the GetFontId() method with the path to the font file name and the point size to
-  //    get the font id.
-
-  // The font id to be returned.
+  if(!language.empty() && faceIndex != 0u)
+  {
+    return 0u;
+  }
+  FontDescription        systemDescription;
+  const FontDescription* query = &fontDescription;
+  if(language.empty() && fontDescription.family.empty())
+  {
+    mCacheHandler->InitDefaultFontDescription();
+    systemDescription =
+      FontDescription(mCacheHandler->mDefaultFontDescription.path, mCacheHandler->mDefaultFontDescription.family,
+                      fontDescription.width, fontDescription.weight, fontDescription.slant, fontDescription.type);
+    query = &systemDescription;
+  }
   FontId fontId = 0u;
-
-  // Check first if the font description matches with a previously loaded bitmap font.
-  if(mCacheHandler->FindBitmapFont(realFontDescription.family, fontId))
+  if(mCacheHandler->FindBitmapFont(query->family, fontId))
   {
     return fontId;
   }
-
-  // Check if the font's description have been validated before.
-  FontDescriptionId fontDescriptionId = 0u;
-
-  if(!mCacheHandler->FindValidatedFont(realFontDescription, fontDescriptionId))
+  FontDescriptionId descriptionId = 0u;
+  if(!mCacheHandler->FindValidatedFont(*query, descriptionId, language))
   {
-    // Use font config to validate the font's description.
-    mCacheHandler->ValidateFont(realFontDescription, fontDescriptionId);
+    mCacheHandler->ValidateFont(*query, descriptionId, language);
   }
+  return GetFontIdFromDescription(descriptionId, requestedPointSize, faceIndex, variationsMapPtr);
+}
 
-  using FontCacheIndex          = CacheHandler::FontCacheIndex;
-  FontCacheIndex fontCacheIndex = 0u;
-  // Check if exists a pair 'fontDescriptionId, requestedPointSize' in the cache.
-
-  if(!mCacheHandler->FindFont(fontDescriptionId, requestedPointSize, fontCacheIndex, variationsMapPtr) || !mCacheHandler->IsFontFaceCacheItemExist(fontCacheIndex))
+FontId FontClient::Plugin::GetFontIdFromDescription(FontDescriptionId fontDescriptionId,
+                                                    PointSize26Dot6   requestedPointSize,
+                                                    FaceIndex         faceIndex,
+                                                    Property::Map*    variationsMapPtr) const
+{
+  if(fontDescriptionId == 0u || fontDescriptionId > mCacheHandler->mFontDescriptionCache.size())
   {
-    if(fontDescriptionId > 0u && fontDescriptionId <= mCacheHandler->mCharacterSetCache.Count())
+    return 0u;
+  }
+  CacheHandler::FontCacheIndex fontCacheIndex = 0u;
+  // The description-size key omits FaceIndex. A legacy nonzero request must
+  // not supply the identity for a zero-face request, including explicit language.
+  if(mCacheHandler->FindFont(fontDescriptionId, requestedPointSize, fontCacheIndex, variationsMapPtr))
+  {
+    const auto identity = mCacheHandler->mFontIdCache.find(fontCacheIndex);
+    if(identity != mCacheHandler->mFontIdCache.end() && identity->second.key.faceIndex == faceIndex)
     {
-      // Retrieve the font file name path.
-      const FontDescription& description = *(mCacheHandler->mFontDescriptionCache.begin() + fontDescriptionId - 1u);
-
-      // Retrieve the font id. Do not cache the description as it has been already cached.
-      // Note : CacheFontPath() API call ValidateFont() + setup CharacterSet + cache the font description.
-      // So set cacheDescription=false, that we don't call CacheFontPath().
-      fontId = GetFontIdByPath(description.path, requestedPointSize, faceIndex, false, variationsMapPtr);
-
-      if(fontId > 0u && mCacheHandler->IsFontIdCacheItemExist(fontId - 1u))
-      {
-        fontCacheIndex                                                     = mCacheHandler->FindFontIdCacheItem(fontId - 1u).index;
-        mCacheHandler->FindFontFaceCacheItem(fontCacheIndex).mCharacterSet = FcCharSetCopy(mCacheHandler->mCharacterSetCache[fontDescriptionId - 1u]);
-      }
-
-      // Cache the pair 'fontDescriptionId, requestedPointSize' to improve the following queries.
-      mCacheHandler->CacheFontDescriptionSize(fontDescriptionId, requestedPointSize, variationsMapPtr, fontCacheIndex);
+      return fontCacheIndex + 1u;
     }
   }
-  else
+  const auto&  description           = mCacheHandler->mFontDescriptionCache[fontDescriptionId - 1u];
+  const auto   previousIdentityCount = mCacheHandler->mFontIdCache.size();
+  const FontId fontId                = GetFontIdByPath(description.path, requestedPointSize, faceIndex, false, variationsMapPtr);
+  if(fontId && mCacheHandler->IsFontIdCacheItemExist(fontId - 1u))
   {
-    fontId = mCacheHandler->FindFontFaceCacheItem(fontCacheIndex).mFontId + 1u;
+    fontCacheIndex = fontId - 1u;
+    auto item      = mCacheHandler->mFontFaceCache.find(fontCacheIndex);
+    if(item != mCacheHandler->mFontFaceCache.end() && !item->second.mCharacterSet)
+    {
+      item->second.mCharacterSet = FcCharSetCopy(mCacheHandler->mCharacterSetCache[fontDescriptionId - 1u]);
+    }
+    try
+    {
+      mCacheHandler->CacheFontDescriptionSize(fontDescriptionId, requestedPointSize, variationsMapPtr, fontCacheIndex);
+    }
+    catch(...)
+    {
+      if(mCacheHandler->mFontIdCache.size() > previousIdentityCount)
+      {
+        mCacheHandler->DiscardFontId(fontId);
+      }
+      else if(mCacheHandler->FindFontIdCacheItem(fontCacheIndex).descriptionSizeManaged)
+      {
+        mCacheHandler->ReconcileFontFace(fontCacheIndex);
+      }
+      throw;
+    }
   }
-
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  font id : %d\n", fontId);
   return fontId;
 }
 
@@ -904,10 +899,10 @@ bool FontClient::Plugin::GetVectorMetrics(GlyphInfo* array,
   for(unsigned int i = 0u; i < size; ++i)
   {
     FontId fontId = array[i].fontId;
-    if(mCacheHandler->IsFontIdCacheItemExist(fontId - 1u))
+    auto*  item   = GetFontType(fontId) == FontDescription::FACE_FONT ? GetCachedFontItem(fontId) : nullptr;
+    if(item)
     {
-      auto               index = mCacheHandler->FindFontIdCacheItem(fontId - 1u).index;
-      FontFaceCacheItem& font  = mCacheHandler->FindFontFaceCacheItem(index);
+      auto& font = *const_cast<FontFaceCacheItem*>(static_cast<const FontFaceCacheItem*>(item));
 
       if(!font.mVectorFontId)
       {
@@ -915,6 +910,9 @@ bool FontClient::Plugin::GetVectorMetrics(GlyphInfo* array,
       }
 
       mVectorFontCache->GetGlyphMetrics(font.mVectorFontId, array[i]);
+      // Vector glyphs are shared by path and can outlive a FontClient clear.
+      // Their cached metrics must not replace the caller's current identity.
+      array[i].fontId = fontId;
 
       // Vector metrics are in EMs, convert to pixels
       const float scale = (static_cast<float>(font.mRequestedPointSize) * FROM_266) * static_cast<float>(mDpiVertical) / POINTS_PER_INCH;
@@ -938,6 +936,20 @@ bool FontClient::Plugin::GetVectorMetrics(GlyphInfo* array,
 
 void FontClient::Plugin::CreateBitmap(FontId fontId, GlyphIndex glyphIndex, bool isItalicRequired, bool isBoldRequired, Dali::TextAbstraction::GlyphBufferData& data, int outlineWidth) const
 {
+  // Width/height are desired bitmap dimensions on input. A reused result must
+  // release only its owned buffer before the cache lookup can evict it.
+  if(data.buffer || data.isBufferOwned)
+  {
+    const uint32_t desiredWidth  = data.width;
+    const uint32_t desiredHeight = data.height;
+    if(data.isBufferOwned)
+    {
+      free(data.buffer);
+    }
+    data        = GlyphBufferData{};
+    data.width  = desiredWidth;
+    data.height = desiredHeight;
+  }
   data.isColorBitmap                          = false;
   data.isColorEmoji                           = false;
   const FontCacheItemInterface* fontCacheItem = GetCachedFontItem(fontId);
@@ -945,10 +957,14 @@ void FontClient::Plugin::CreateBitmap(FontId fontId, GlyphIndex glyphIndex, bool
   {
     fontCacheItem->CreateBitmap(glyphIndex, data, outlineWidth, isItalicRequired, isBoldRequired);
   }
-  else if((0u != glyphIndex) && (glyphIndex <= mCacheHandler->mEmbeddedItemCache.size()))
+  else if((fontId == 0u) && (0u != glyphIndex) && (glyphIndex <= mCacheHandler->mEmbeddedItemCache.size()))
   {
     // It's an embedded item.
     mCacheHandler->mEmbeddedItemCache[glyphIndex - 1u].CreateBitmap(mCacheHandler->mPixelBufferCache, data);
+  }
+  if(!data.buffer)
+  {
+    data = GlyphBufferData{};
   }
 }
 
@@ -957,6 +973,13 @@ PixelData FontClient::Plugin::CreateBitmap(FontId fontId, GlyphIndex glyphIndex,
   TextAbstraction::GlyphBufferData data;
 
   CreateBitmap(fontId, glyphIndex, false, false, data, outlineWidth);
+
+  // Metrics may exist without pixels (for example, a space or an empty .notdef).
+  // Do not allocate or transfer a buffer unless there is a bitmap to return.
+  if(!data.buffer || data.width == 0u || data.height == 0u)
+  {
+    return Dali::PixelData();
+  }
 
   // If data is compressed or not owned buffer, copy this.
   if(!data.isBufferOwned || data.compressionType != TextAbstraction::GlyphBufferData::CompressionType::NO_COMPRESSION)
@@ -996,11 +1019,11 @@ void FontClient::Plugin::CreateVectorBlob(FontId fontId, GlyphIndex glyphIndex, 
 
 #ifdef ENABLE_VECTOR_BASED_TEXT_RENDERING
 
-  if(mCacheHandler->IsFontIdCacheItemExist(fontId - 1u))
+  auto* item = GetFontType(fontId) == FontDescription::FACE_FONT ? GetCachedFontItem(fontId) : nullptr;
+  if(item)
   {
-    using FontCacheIndex                = CacheHandler::FontCacheIndex;
-    const FontCacheIndex fontCacheIndex = mCacheHandler->FindFontIdCacheItem(fontId - 1u).index;
-    FontFaceCacheItem&   font           = mCacheHandler->FindFontFaceCacheItem(fontCacheIndex);
+    const auto fontCacheIndex = fontId - 1u;
+    auto&      font           = *const_cast<FontFaceCacheItem*>(static_cast<const FontFaceCacheItem*>(item));
     if(!font.mVectorFontId)
     {
       font.mVectorFontId = mVectorFontCache->GetFontId(font.mPath);
@@ -1011,29 +1034,40 @@ void FontClient::Plugin::CreateVectorBlob(FontId fontId, GlyphIndex glyphIndex, 
 #endif
 }
 
-const GlyphInfo& FontClient::Plugin::GetEllipsisGlyph(PointSize26Dot6 requestedPointSize) const
+const GlyphInfo& FontClient::Plugin::GetEllipsisGlyph(PointSize26Dot6    requestedPointSize,
+                                                      const std::string& language) const
 {
   using EllipsisCacheIndex              = CacheHandler::EllipsisCacheIndex;
   using EllipsisItem                    = CacheHandler::EllipsisItem;
   EllipsisCacheIndex ellipsisCacheIndex = 0u;
 
-  if(!mCacheHandler->FindEllipsis(requestedPointSize, ellipsisCacheIndex))
+  if(!mCacheHandler->FindEllipsis(requestedPointSize, ellipsisCacheIndex, language))
   {
     // No glyph has been found. Create one.
     EllipsisItem item;
 
     item.requestedPointSize = requestedPointSize;
+    item.language           = language;
 
     // Find a font for the ellipsis glyph.
-    item.glyph.fontId = FindDefaultFont(ELLIPSIS_CHARACTER,
-                                        requestedPointSize,
-                                        false);
+    item.glyph.fontId = FindDefaultFont(ELLIPSIS_CHARACTER, requestedPointSize, false, language);
+    if(item.glyph.fontId == 0u)
+    {
+      static const GlyphInfo unavailable;
+      return unavailable;
+    }
 
     // Set the character index to access the glyph inside the font.
     item.glyph.index = GetGlyphIndex(item.glyph.fontId, ELLIPSIS_CHARACTER);
 
     // Get glyph informations.
-    GetBitmapMetrics(&item.glyph, 1u, true);
+    if(item.glyph.index == 0u || !GetBitmapMetrics(&item.glyph, 1u, true))
+    {
+      // A stable identity can outlive its resident face. Retry incomplete
+      // requests instead of caching a missing glyph or unavailable metrics.
+      static const GlyphInfo unavailable;
+      return unavailable;
+    }
 
     DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  glyph id %d found in the cache.\n", item.glyph.index);
     DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "      font %d.\n", item.glyph.fontId);
@@ -1084,21 +1118,27 @@ FT_FaceRec_* FontClient::Plugin::GetFreetypeFace(FontId fontId) const
 
 FontDescription::Type FontClient::Plugin::GetFontType(FontId fontId) const
 {
-  if(mCacheHandler->IsFontIdCacheItemExist(fontId - 1u))
+  const auto identity = mCacheHandler->mFontIdCache.find(fontId - 1u);
+  if(identity != mCacheHandler->mFontIdCache.end())
   {
-    return mCacheHandler->FindFontIdCacheItem(fontId - 1u).type;
+    return identity->second.type;
   }
   return FontDescription::INVALID;
 }
 
 bool FontClient::Plugin::AddCustomFontDirectory(const FontPath& path)
 {
+  FcConfig* config = mCacheHandler->GetFontConfig();
+  // Preserve the directory list and registration result, including invalid paths.
   mCacheHandler->mCustomFontDirectories.push_back(path);
-  if(!mCacheHandler->mFontConfig)
+  const bool registered = config && FcConfigAppFontAddDir(config, reinterpret_cast<const FcChar8*>(path.c_str()));
+  mCacheHandler->ClearSelectionCache(false);
+  mCacheHandler->mSystemFonts.clear();
+  if(!registered)
   {
-    return false;
+    mCacheHandler->mFontConfigReloadNeeded = true;
   }
-  return FcConfigAppFontAddDir(mCacheHandler->mFontConfig, reinterpret_cast<const FcChar8*>(path.c_str()));
+  return registered;
 }
 
 const FontPathList& FontClient::Plugin::GetCustomFontDirectories()
@@ -1111,7 +1151,33 @@ HarfBuzzFontHandle FontClient::Plugin::GetHarfBuzzFont(FontId fontId) const
   FontCacheItemInterface* fontCacheItem = const_cast<FontCacheItemInterface*>(GetCachedFontItem(fontId));
   if(fontCacheItem != nullptr)
   {
-    return fontCacheItem->GetHarfBuzzFont(mDpiHorizontal, mDpiVertical); // May cache
+    auto& identity = mCacheHandler->FindFontIdCacheItem(fontId - 1u);
+    if(identity.type == FontDescription::FACE_FONT)
+    {
+      auto&      font     = *static_cast<FontFaceCacheItem*>(fontCacheItem);
+      const bool creating = !font.mHarfBuzzProxyFont || font.mHarfBuzzProxyFont->mHorizontalDpi != mDpiHorizontal ||
+                            font.mHarfBuzzProxyFont->mVerticalDpi != mDpiVertical;
+      auto  handle       = font.GetHarfBuzzFont(mDpiHorizontal, mDpiVertical);
+      auto* harfBuzzFont = reinterpret_cast<hb_font_t*>(handle);
+      if(creating && harfBuzzFont && harfBuzzFont != hb_font_get_empty() &&
+         hb_font_get_face(harfBuzzFont) != hb_face_get_empty())
+      {
+        if(identity.harfBuzzScaleCached && identity.horizontalDpi == mDpiHorizontal &&
+           identity.verticalDpi == mDpiVertical)
+        {
+          hb_font_set_scale(harfBuzzFont, identity.harfBuzzScaleX, identity.harfBuzzScaleY);
+        }
+        else
+        {
+          hb_font_get_scale(harfBuzzFont, &identity.harfBuzzScaleX, &identity.harfBuzzScaleY);
+          identity.horizontalDpi       = mDpiHorizontal;
+          identity.verticalDpi         = mDpiVertical;
+          identity.harfBuzzScaleCached = true;
+        }
+      }
+      return handle;
+    }
+    return fontCacheItem->GetHarfBuzzFont(mDpiHorizontal, mDpiVertical);
   }
   return nullptr;
 }
@@ -1221,21 +1287,34 @@ FontId FontClient::Plugin::CreateScalableFaceFont(FT_Face                       
                                                   Property::Map*                          variationsMapPtr,
                                                   bool                                    hasColorTables,
                                                   const FontFaceManager::ColorFontInfo&   colorInfo,
-                                                  FontFaceManager::ColorFontRenderability renderability) const
+                                                  FontFaceManager::ColorFontRenderability renderability,
+                                                  PointSize26Dot6                         identityPointSize,
+                                                  FontId                                  restoredFontId) const
 {
   FontId fontId = 0u;
 
   std::size_t                 variationsHash = 0u;
   std::vector<FT_Fixed>       freeTypeCoords;
   std::vector<hb_variation_t> harfBuzzVariations;
-  if(variationsMapPtr)
+  if(restoredFontId != 0u)
+  {
+    const auto& identity = mCacheHandler->FindFontIdCacheItem(restoredFontId - 1u);
+    variationsHash       = identity.key.variationsHash;
+    if(identity.variations)
+    {
+      const auto& variations = *identity.variations;
+      freeTypeCoords         = variations.freeTypeCoords;
+      harfBuzzVariations     = variations.harfBuzzVariations;
+    }
+  }
+  else if(variationsMapPtr)
   {
     variationsHash = variationsMapPtr->GetHash();
     mCacheHandler->mFontFaceManager->BuildVariations(ftFace, variationsMapPtr, freeTypeCoords, harfBuzzVariations);
   }
 
   FT_Error error;
-  if(mIsAtlasLimitationEnabled)
+  if(mIsAtlasLimitationEnabled && restoredFontId == 0u)
   {
     auto        requestedPointSizeBackup = requestedPointSize;
     const Size& maxSizeFitInAtlas        = GetCurrentMaximumBlockSizeFitInAtlas();
@@ -1263,8 +1342,7 @@ FontId FontClient::Plugin::CreateScalableFaceFont(FT_Face                       
 
     FontFaceCacheItem fontFaceCacheItem(mFreeTypeLibrary, ftFace, mCacheHandler->GetFontFaceManager(), mCacheHandler->GetGlyphCacheManager(), mCacheHandler->GetColorGlyphColrRasterizer(), path, requestedPointSize, faceIndex, metrics, variationsHash, std::move(freeTypeCoords), std::move(harfBuzzVariations), hasColorTables, colorInfo, renderability);
 
-    fontId = mCacheHandler->CacheFontFaceCacheItem(std::move(fontFaceCacheItem));
-    mCacheHandler->mFontFaceManager->ReferenceFace(path);
+    fontId = mCacheHandler->CacheFontFaceCacheItem(std::move(fontFaceCacheItem), identityPointSize, restoredFontId);
   }
   else
   {
@@ -1278,12 +1356,14 @@ FontId FontClient::Plugin::CreateFont(const FontPath& path,
                                       PointSize26Dot6 requestedPointSize,
                                       FaceIndex       faceIndex,
                                       bool            cacheDescription,
-                                      Property::Map*  variationsMapPtr) const
+                                      Property::Map*  variationsMapPtr,
+                                      FontId          restoredFontId) const
 {
   DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "                path : [%s]\n", path.c_str());
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  requestedPointSize : %d\n", requestedPointSize);
 
+  const PointSize26Dot6 identityPointSize = requestedPointSize;
   FontId   fontId = 0u;
   FT_Face  ftFace;
   FT_Error error;
@@ -1304,7 +1384,9 @@ FontId FontClient::Plugin::CreateFont(const FontPath& path,
     if(renderability == FontFaceManager::ColorFontRenderability::RenderableBitmap)
     {
       // ---- RenderableBitmap: legacy CBDT/CBLC bitmap color emoji ----
-      const int fixedSizeIndex = mCacheHandler->mFontFaceManager->FindFixedSizeIndex(ftFace, requestedPointSize);
+      const int fixedSizeIndex = restoredFontId != 0u
+                                   ? mCacheHandler->FindFontIdCacheItem(restoredFontId - 1u).fixedSizeIndex
+                                   : mCacheHandler->mFontFaceManager->FindFixedSizeIndex(ftFace, requestedPointSize);
       error                    = mCacheHandler->mFontFaceManager->SelectFixedSize(ftFace, requestedPointSize, fixedSizeIndex);
       if(FT_Err_Ok == error)
       {
@@ -1321,8 +1403,8 @@ FontId FontClient::Plugin::CreateFont(const FontPath& path,
 
         FontFaceCacheItem fontFaceCacheItem(mFreeTypeLibrary, ftFace, mCacheHandler->GetFontFaceManager(), mCacheHandler->GetGlyphCacheManager(), mCacheHandler->GetColorGlyphColrRasterizer(), path, requestedPointSize, faceIndex, metrics, fixedSizeIndex, fixedWidth, fixedHeight, hasColorTables, colorInfo, renderability);
 
-        fontId = mCacheHandler->CacheFontFaceCacheItem(std::move(fontFaceCacheItem));
-        mCacheHandler->mFontFaceManager->ReferenceFace(path);
+        fontId = mCacheHandler->CacheFontFaceCacheItem(std::move(fontFaceCacheItem), identityPointSize, restoredFontId,
+                                                       variationsMapPtr ? variationsMapPtr->GetHash() : 0u);
       }
       else
       {
@@ -1332,7 +1414,8 @@ FontId FontClient::Plugin::CreateFont(const FontPath& path,
     else if(renderability == FontFaceManager::ColorFontRenderability::RenderableColrV1)
     {
       // ---- RenderableColrV1: scalable COLRv1 color font ----
-      fontId = CreateScalableFaceFont(ftFace, path, requestedPointSize, faceIndex, variationsMapPtr, hasColorTables, colorInfo, renderability);
+      fontId = CreateScalableFaceFont(ftFace, path, requestedPointSize, faceIndex, variationsMapPtr, hasColorTables,
+                                      colorInfo, renderability, identityPointSize, restoredFontId);
     }
     else if(renderability == FontFaceManager::ColorFontRenderability::NotRenderableColorFont)
     {
@@ -1345,12 +1428,15 @@ FontId FontClient::Plugin::CreateFont(const FontPath& path,
                             static_cast<int>(colorInfo.hasCBLC), static_cast<int>(colorInfo.hasSbix));
 
       // Use scalable outline fallback. It may produce empty glyphs for color-only fonts.
-      fontId = CreateScalableFaceFont(ftFace, path, requestedPointSize, faceIndex, variationsMapPtr, hasColorTables, colorInfo, renderability);
+      fontId = CreateScalableFaceFont(ftFace, path, requestedPointSize, faceIndex, variationsMapPtr, hasColorTables,
+                                      colorInfo, renderability, identityPointSize, restoredFontId);
     }
     else if(mCacheHandler->mFontFaceManager->IsBitmapFont(ftFace))
     {
       // ---- NotColorFont + IsBitmapFont: non-color bitmap font ----
-      const int fixedSizeIndex = mCacheHandler->mFontFaceManager->FindFixedSizeIndex(ftFace, requestedPointSize);
+      const int fixedSizeIndex = restoredFontId != 0u
+                                   ? mCacheHandler->FindFontIdCacheItem(restoredFontId - 1u).fixedSizeIndex
+                                   : mCacheHandler->mFontFaceManager->FindFixedSizeIndex(ftFace, requestedPointSize);
       error                    = mCacheHandler->mFontFaceManager->SelectFixedSize(ftFace, requestedPointSize, fixedSizeIndex);
       if(FT_Err_Ok == error)
       {
@@ -1367,8 +1453,8 @@ FontId FontClient::Plugin::CreateFont(const FontPath& path,
 
         FontFaceCacheItem fontFaceCacheItem(mFreeTypeLibrary, ftFace, mCacheHandler->GetFontFaceManager(), mCacheHandler->GetGlyphCacheManager(), mCacheHandler->GetColorGlyphColrRasterizer(), path, requestedPointSize, faceIndex, metrics, fixedSizeIndex, fixedWidth, fixedHeight, hasColorTables, colorInfo, renderability);
 
-        fontId = mCacheHandler->CacheFontFaceCacheItem(std::move(fontFaceCacheItem));
-        mCacheHandler->mFontFaceManager->ReferenceFace(path);
+        fontId = mCacheHandler->CacheFontFaceCacheItem(std::move(fontFaceCacheItem), identityPointSize, restoredFontId,
+                                                       variationsMapPtr ? variationsMapPtr->GetHash() : 0u);
       }
       else
       {
@@ -1378,7 +1464,8 @@ FontId FontClient::Plugin::CreateFont(const FontPath& path,
     else
     {
       // ---- NotColorFont + scalable: normal scalable outline font ----
-      fontId = CreateScalableFaceFont(ftFace, path, requestedPointSize, faceIndex, variationsMapPtr, hasColorTables, colorInfo, renderability);
+      fontId = CreateScalableFaceFont(ftFace, path, requestedPointSize, faceIndex, variationsMapPtr, hasColorTables,
+                                      colorInfo, renderability, identityPointSize, restoredFontId);
     }
 
     if(0u != fontId)
@@ -1386,7 +1473,15 @@ FontId FontClient::Plugin::CreateFont(const FontPath& path,
       if(cacheDescription)
       {
         DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  Cache Font Path at font id : %d [%s]\n", fontId, path.c_str());
-        mCacheHandler->CacheFontPath(ftFace, fontId, requestedPointSize, variationsMapPtr, path);
+        try
+        {
+          mCacheHandler->CacheFontPath(ftFace, fontId, identityPointSize, variationsMapPtr, path);
+        }
+        catch(...)
+        {
+          mCacheHandler->DiscardFontId(fontId);
+          throw;
+        }
       }
     }
   }
@@ -1427,9 +1522,18 @@ bool FontClient::Plugin::IsScalable(const FontPath& path) const
 
 bool FontClient::Plugin::IsScalable(const FontDescription& fontDescription) const
 {
+  mCacheHandler->InitDefaultFontDescription();
+  if(!mCacheHandler->GetFontConfig())
+  {
+    return false;
+  }
   // Create a font pattern.
-  FcPattern* fontFamilyPattern = CreateFontFamilyPattern(mCacheHandler->mFontConfig, fontDescription); // Creates a font pattern that needs to be destroyed by calling FcPatternDestroy.
+  FcPattern* fontFamilyPattern = CreateFontFamilyPattern(mCacheHandler->mFontConfig, fontDescription, mCacheHandler->mSystemLocale, false); // Creates a font pattern that needs to be destroyed by calling FcPatternDestroy.
 
+  if(!fontFamilyPattern)
+  {
+    return false;
+  }
   FcResult result = FcResultMatch;
 
   // match the pattern
@@ -1488,9 +1592,19 @@ void FontClient::Plugin::GetFixedSizes(const FontPath& path, Vector<PointSize26D
 void FontClient::Plugin::GetFixedSizes(const FontDescription&   fontDescription,
                                        Vector<PointSize26Dot6>& sizes) const
 {
+  sizes.Clear();
+  mCacheHandler->InitDefaultFontDescription();
+  if(!mCacheHandler->GetFontConfig())
+  {
+    return;
+  }
   // Create a font pattern.
-  FcPattern* fontFamilyPattern = CreateFontFamilyPattern(mCacheHandler->mFontConfig, fontDescription); // Creates a font pattern that needs to be destroyed by calling FcPatternDestroy.
+  FcPattern* fontFamilyPattern = CreateFontFamilyPattern(mCacheHandler->mFontConfig, fontDescription, mCacheHandler->mSystemLocale, false); // Creates a font pattern that needs to be destroyed by calling FcPatternDestroy.
 
+  if(!fontFamilyPattern)
+  {
+    return;
+  }
   FcResult result = FcResultMatch;
 
   // match the pattern
