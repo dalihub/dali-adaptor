@@ -2546,8 +2546,12 @@ void RotateByShear(const uint8_t* const pixelsIn,
   // Calc 2nd shear (vertical) destination image dimensions
   heightOut = static_cast<uint32_t>(static_cast<float>(widthIn) * fabs(angleSinus) + static_cast<float>(heightIn) * angleCosinus);
 
-  // Allocate the buffer for the 2nd shear
-  pixelsOut = static_cast<uint8_t*>(malloc(widthOut * heightOut * pixelSize));
+  // VerticalSkew uses 32-bit byte offsets into the second shear buffer.
+  const uint64_t pixelCount = static_cast<uint64_t>(widthOut) * heightOut;
+  if(pixelSize != 0u && pixelCount != 0u && pixelCount <= std::numeric_limits<uint32_t>::max() / pixelSize)
+  {
+    pixelsOut = static_cast<uint8_t*>(malloc(static_cast<size_t>(pixelCount * pixelSize)));
+  }
 
   if(nullptr == pixelsOut)
   {

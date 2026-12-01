@@ -332,7 +332,10 @@ void Crop(Dali::PixelBuffer& pixelBuffer, uint16_t x, uint16_t y, ImageDimension
   if(!(x == 0u && y == 0u && pixelBuffer.GetWidth() == cropDimensions.GetWidth() && pixelBuffer.GetHeight() == cropDimensions.GetHeight()))
   {
     Dali::PixelBuffer outBuffer = NewCrop(pixelBuffer, x, y, cropDimensions);
-    Dali::Integration::TakePixelBufferOwnership(pixelBuffer, outBuffer);
+    if(outBuffer)
+    {
+      Dali::Integration::TakePixelBufferOwnership(pixelBuffer, outBuffer);
+    }
   }
 }
 
@@ -790,6 +793,10 @@ bool FlipHorizontal(Dali::PixelBuffer& pixelBuffer)
 
 Dali::PixelBuffer NewCrop(Dali::PixelBuffer& inBuffer, uint16_t x, uint16_t y, ImageDimensions cropDimensions)
 {
+  if(x >= inBuffer.GetWidth() || y >= inBuffer.GetHeight())
+  {
+    return {};
+  }
   DALI_TRACE_BEGIN_WITH_MESSAGE_GENERATOR(gTraceFilter, "DALI_PIXEL_BUFFER_NEW_CROP", [&](std::ostringstream& oss)
   {
     oss << "[origin:" << inBuffer.GetWidth() << "x" << inBuffer.GetHeight() << " format " << inBuffer.GetPixelFormat();

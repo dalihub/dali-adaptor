@@ -1310,6 +1310,22 @@ int UtcDaliPixelBufferOperationsDevelCrop03P(void)
   END_TEST;
 }
 
+int UtcDaliPixelBufferOperationsCropAtImageEdge(void)
+{
+  TestApplication application;
+  PixelBuffer     image  = CreateSequentialL8(2u, 2u);
+  const uint8_t*  pixels = image.GetBuffer();
+
+  DevelPixelBufferOperations::Crop(image, 2u, 0u, 1u, 1u);
+  DALI_TEST_CHECK(image.GetBuffer() == pixels);
+  DevelPixelBufferOperations::Crop(image, 0u, 2u, 1u, 1u);
+  DALI_TEST_CHECK(image.GetBuffer() == pixels);
+  DALI_TEST_EQUALS(image.GetWidth(), 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(image.GetHeight(), 2u, TEST_LOCATION);
+  CheckL8Pixels(image, {0, 1, 2, 3}, TEST_LOCATION);
+  END_TEST;
+}
+
 int UtcDaliPixelBufferOperationsDevelRotate01P(void)
 {
   TestApplication application;

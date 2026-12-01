@@ -867,12 +867,13 @@ size_t SkipJsonValue(const std::string& json, size_t pos)
     return pos;
   }
 
+  const size_t start = pos;
   while(pos < json.size() && json[pos] != ',' && json[pos] != '}' && json[pos] != ']' &&
         json[pos] != ' ' && json[pos] != '\t' && json[pos] != '\n' && json[pos] != '\r')
   {
     ++pos;
   }
-  return pos;
+  return pos == start ? std::string::npos : pos;
 }
 
 std::string ExtractJsonString(const std::string& json, size_t pos, size_t& endPos)
