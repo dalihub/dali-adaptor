@@ -32,10 +32,14 @@
 #include <dali/public-api/events/mouse-button.h>
 #include <dali/public-api/object/any.h>
 
+#include <poll.h>
 #include <tizen-core-wl/tizen_core_wl_internal.h>
 #include <tizen-core-wl/tizen_core_wl_notification.h>
 #include <tizen-core-wl/tizen_core_wl_window_property.h>
+#include <unistd.h>
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <vector>
 
 #if defined(VCONF_ENABLED)
@@ -176,7 +180,7 @@ void GetMouseData(tizen_core_wl_event_input_base_h ev, int* x, int* y, unsigned 
 void GetMouseInOutData(tizen_core_wl_event_input_base_h ev, int* x, int* y, unsigned int* modifiers)
 {
   int tmpX = 0, tmpY = 0;
-  int ret  = tizen_core_wl_event_mouse_io_get_position(ev, &tmpX, &tmpY);
+  int ret = tizen_core_wl_event_mouse_io_get_position(ev, &tmpX, &tmpY);
   if(ret != TIZEN_CORE_WL_ERROR_NONE)
   {
     DALI_LOG_ERROR("GetMouseInOutData::mouse_io_get_position failed. ret=%d\n", ret);
@@ -4000,14 +4004,49 @@ void WindowBaseTcoreWl::SetParent(WindowBase* parentWinBase, bool belowParent)
 
 int WindowBaseTcoreWl::CreateFrameRenderedSyncFence()
 {
+  if(!mEglWindow)
+  {
+    return -1;
+  }
+
   DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "wl_egl_window_tizen_create_commit_sync_fd");
   return wl_egl_window_tizen_create_commit_sync_fd(mEglWindow);
 }
 
 int WindowBaseTcoreWl::CreateFramePresentedSyncFence()
 {
+  if(!mEglWindow)
+  {
+    return -1;
+  }
+
   DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "wl_egl_window_tizen_create_presentation_sync_fd");
   return wl_egl_window_tizen_create_presentation_sync_fd(mEglWindow);
+}
+
+bool WindowBaseTcoreWl::WaitForSyncFence(int fence, int32_t timeoutMilliseconds)
+{
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMilliseconds);
+
+  struct pollfd fds;
+  fds.fd      = fence;
+  fds.events  = POLLIN;
+  fds.revents = 0;
+
+  // poll() is not restarted after a signal handler, so retry with the remaining time to keep the total wait within the timeout.
+  int result;
+  do
+  {
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+    result               = poll(&fds, 1, static_cast<int>(std::max<decltype(remaining)>(remaining, 0)));
+  } while(result == -1 && errno == EINTR); // Failed (-1) because a signal interrupted the wait (EINTR)
+
+  return result > 0 && !(fds.revents & (POLLERR | POLLNVAL));
+}
+
+void WindowBaseTcoreWl::DestroySyncFence(int fence)
+{
+  close(fence);
 }
 
 void WindowBaseTcoreWl::SetPositionSizeWithAngle(PositionSize positionSize, int angle)
