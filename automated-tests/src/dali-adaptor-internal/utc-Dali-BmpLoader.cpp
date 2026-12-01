@@ -56,3 +56,11 @@ int UtcDaliBmpRGB8(void)
 
   END_TEST;
 }
+
+int UtcDaliBmpRle4GrayscaleRamp(void)
+{
+  // A single encoded pixel followed by seven literal pixels fills the row.
+  ImageDetails image(TEST_IMAGE_DIR "/rle4-grayscale-ramp.bmp", 8u, 1u);
+  TestImageLoading(image, BmpLoaders);
+  END_TEST;
+}

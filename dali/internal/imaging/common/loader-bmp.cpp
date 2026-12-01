@@ -906,6 +906,7 @@ bool DecodeRLE4(FILE*          fp,
           }
           else
           {
+            length = std::min(length, (width << 1) - x);
             for(std::uint32_t i = 0; i < length; ++i)
             {
               if((i & 1) == 0) //copy high to low
