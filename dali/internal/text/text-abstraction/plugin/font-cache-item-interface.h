@@ -140,6 +140,9 @@ struct FontCacheItemInterface
    * @return true if this font has an italic style
    */
   virtual bool HasItalicStyle() const = 0;
+
+protected:
+  ~FontCacheItemInterface() = default; // deliberately non-virtual these are transient objects and we don't want to pay for the vtable.
 };
 
 } //namespace DALI_NAMESPACE::TextAbstraction::Internal

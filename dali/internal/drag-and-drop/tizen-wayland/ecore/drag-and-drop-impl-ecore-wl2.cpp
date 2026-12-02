@@ -759,7 +759,7 @@ bool DragAndDropEcoreWl::ProcessDropEventsForWindowTargets(Ecore_Wl2_Event_Dnd_D
           return false;
         }
 
-        if(!strcmp(mDropTargets[i].mimeType.c_str(), "*/*") || !strcmp(availableType, mDropTargets[i].mimeType.c_str()))
+        if(!strcmp(mDropWindowTargets[i].mimeType.c_str(), "*/*") || !strcmp(availableType, mDropWindowTargets[i].mimeType.c_str()))
         {
           ecore_wl2_offer_receive(event->offer, availableType);
           Ecore_Wl2_Display* display = ecore_wl2_connected_display_get(nullptr);

@@ -45,7 +45,7 @@ struct BitmapFontCacheItem : public FontCacheItemInterface
   /**
    * Destructor
    */
-  ~BitmapFontCacheItem() = default;
+  virtual ~BitmapFontCacheItem() = default;
 
   /**
    * @copydoc FontCacheItemInterface::GetFontMetrics()

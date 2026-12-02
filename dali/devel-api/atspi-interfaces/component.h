@@ -133,6 +133,9 @@ public:
    * @see Dali::Devel::Accessibility::Point
    */
   virtual bool IsAccessibleContainingPoint(Dali::Devel::Accessibility::Point point, Dali::Devel::Accessibility::CoordinateType type) const = 0;
+
+protected:
+  ~Component() = default; // deliberately non-virtual these are transient objects and we don't want to pay for the vtable.
 };
 
 } //namespace DALI_NAMESPACE::Accessibility

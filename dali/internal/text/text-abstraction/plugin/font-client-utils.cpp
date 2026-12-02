@@ -296,10 +296,6 @@ void ConvertBitmap(TextAbstraction::GlyphBufferData& data, FT_Bitmap& srcBitmap,
               {
                 releaseRequiredPixelPtr = pixelsIn;
               }
-              else
-              {
-                releaseRequiredPixelPtr = pixelsOut;
-              }
 
               // Change input buffer ptr.
               pixelsIn = pixelsOut;
@@ -327,7 +323,7 @@ void ConvertBitmap(TextAbstraction::GlyphBufferData& data, FT_Bitmap& srcBitmap,
           }
           else
           {
-            data.isBufferOwned = false;
+            data.isBufferOwned = pixelsIn != srcBitmap.buffer;
             data.buffer        = pixelsIn;
           }
 

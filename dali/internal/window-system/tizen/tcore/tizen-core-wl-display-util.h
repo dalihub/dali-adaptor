@@ -25,48 +25,90 @@ namespace DALI_NAMESPACE::Internal::Adaptor
 {
 
 /**
- * @brief Creates a display handle and connects to the Wayland compositor.
+ * @brief Acquires the process-wide tizen-core-wl display handle.
  *
- * When another component already connected to the same display name,
- * tizen-core-wl reuses the cached connection and increments the reference count.
+ * The first call creates the handle and connects it to the Wayland compositor.
+ * Every later call returns that same handle and only increments its reference
+ * count, so all windows and helpers in the process share a single
+ * tizen_core_wl_display_h instead of creating one per window.
  *
- * @param[out] display The connected display handle (nullptr on failure).
+ * Each successful call must be paired with one TcoreWlReleaseDisplay().
+ *
+ * @param[out] display The shared, connected display handle (nullptr on failure).
  * @return true on success, false otherwise.
  */
-inline bool TcoreWlAcquireDisplay(tizen_core_wl_display_h* display)
-{
-  if(!display)
-  {
-    return false;
-  }
-
-  *display = nullptr;
-  if(tizen_core_wl_display_create(display) != TIZEN_CORE_WL_ERROR_NONE || !*display)
-  {
-    return false;
-  }
-
-  if(tizen_core_wl_display_connect(*display, nullptr) != TIZEN_CORE_WL_ERROR_NONE)
-  {
-    tizen_core_wl_display_destroy(*display);
-    *display = nullptr;
-    return false;
-  }
-
-  return true;
-}
+bool TcoreWlAcquireDisplay(tizen_core_wl_display_h* display);
 
 /**
- * @brief Disconnects and destroys a display handle acquired via TcoreWlAcquireDisplay().
+ * @brief Releases a reference taken by TcoreWlAcquireDisplay().
+ *
+ * The handle is disconnected and destroyed only when the last reference is
+ * released (i.e. when the last window / user goes away).
+ *
+ * @param[in] display The handle returned by TcoreWlAcquireDisplay().
  */
-inline void TcoreWlReleaseDisplay(tizen_core_wl_display_h display)
+void TcoreWlReleaseDisplay(tizen_core_wl_display_h display);
+
+/**
+ * @brief Holds one reference on the process-wide tizen-core-wl display for a scope.
+ *
+ * The reference is taken in the constructor and released in the destructor, so
+ * it is given back on every way out of the scope, including an exception.
+ * Release() hands the reference over to the caller, who then has to pair it
+ * with TcoreWlReleaseDisplay().
+ */
+class TcoreWlDisplayReference
 {
-  if(display)
+public:
+  TcoreWlDisplayReference()
   {
-    tizen_core_wl_display_disconnect(display);
-    tizen_core_wl_display_destroy(display);
+    if(!TcoreWlAcquireDisplay(&mDisplay))
+    {
+      mDisplay = nullptr;
+    }
   }
-}
+
+  ~TcoreWlDisplayReference()
+  {
+    Reset();
+  }
+
+  TcoreWlDisplayReference(const TcoreWlDisplayReference&)            = delete;
+  TcoreWlDisplayReference& operator=(const TcoreWlDisplayReference&) = delete;
+
+  /// @return true if the display was acquired.
+  explicit operator bool() const
+  {
+    return mDisplay != nullptr;
+  }
+
+  /// @return The shared display handle, nullptr if it could not be acquired.
+  tizen_core_wl_display_h Get() const
+  {
+    return mDisplay;
+  }
+
+  /// @brief Gives the reference to the caller; this object no longer releases it.
+  tizen_core_wl_display_h Release()
+  {
+    tizen_core_wl_display_h display = mDisplay;
+    mDisplay                        = nullptr;
+    return display;
+  }
+
+  /// @brief Releases the reference now.
+  void Reset()
+  {
+    if(mDisplay)
+    {
+      TcoreWlReleaseDisplay(mDisplay);
+      mDisplay = nullptr;
+    }
+  }
+
+private:
+  tizen_core_wl_display_h mDisplay{nullptr};
+};
 
 } //namespace DALI_NAMESPACE::Internal::Adaptor
 

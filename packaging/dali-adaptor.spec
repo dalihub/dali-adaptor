@@ -42,7 +42,7 @@
 
 Name:       dali3-adaptor
 Summary:    The DALi Tizen Adaptor
-Version:    3.0.1
+Version:    3.0.2
 Release:    1
 Group:      System/Libraries
 License:    Apache-2.0 and BSD-3-Clause and MIT and CC0-1.0 and Unlicense and Zlib
@@ -73,18 +73,17 @@ Requires:       glslang
 %endif
 
 %define tizen_platform_config_supported 1
-# BUILD_TCORE_ENABLE: 0 (default) = ECORE, 1 = TCORE, for Tizen 11 only.
+# BUILD_TCORE_ENABLE: 0 (default) = ECORE, 1 = TCORE.
+# The backend is decided by this build config only (regardless of the Tizen version).
 # Example: gbs build ... --define "BUILD_TCORE_ENABLE 1"
 # Resolve the backend here for both dependencies and build options.
 %{!?BUILD_TCORE_ENABLE:%global BUILD_TCORE_ENABLE 0}
 %global tizen_wayland_backend ECORE
-%if 0%{?tizen_version_major} == 11
 %if "%{BUILD_TCORE_ENABLE}" != "0" && "%{BUILD_TCORE_ENABLE}" != "1"
 %{error:BUILD_TCORE_ENABLE must be 0 or 1}
 %endif
 %if "%{BUILD_TCORE_ENABLE}" == "1"
 %global tizen_wayland_backend TCORE
-%endif
 %endif
 
 BuildRequires:  pkgconfig(libtzplatform-config)
@@ -107,7 +106,7 @@ BuildRequires:  dali3-integration-devel
 
 BuildRequires:  pkgconfig
 BuildRequires:  pkgconfig(rpc-port)
-BuildRequires:  gawk
+BuildRequires:  awk
 BuildRequires:  cmake
 BuildRequires:  python3
 BuildRequires:  giflib-devel
@@ -560,9 +559,7 @@ end
 %license LICENSE.Unlicense
 %license LICENSE.Zlib
 %defattr(-,root,root,-)
-%{_libdir}/libdali3-adaptor.so
-%{_libdir}/libdali3-adaptor.so.3
-%{_libdir}/libdali3-adaptor.so.3.0.0
+%{_libdir}/libdali3-adaptor.so*
 
 # Internal so files
 # Separate graphics libraries exist only in the DYNAMIC configuration;

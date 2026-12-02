@@ -409,7 +409,8 @@ void Reflection::ParseUniformBlockVariables(struct ::SpvReflectBlockVariable* me
   {
     Node current = stack.top();
     stack.pop();
-    std::string name = current.prefix.empty() ? current.member->name : current.prefix + "." + current.member->name;
+    const char* memberName = current.member->name ? current.member->name : "";
+    std::string name       = current.prefix.empty() ? memberName : current.prefix + "." + memberName;
 
     auto currentOffset = current.offset + current.member->offset;
     if(current.member->array.dims_count > 0) // Array
@@ -489,7 +490,7 @@ void Reflection::BuildVertexAttributeReflection(SpvReflectShaderModule* spvModul
 
     AttributeInfo attributeInfo;
     attributeInfo.location = attr->location;
-    attributeInfo.name     = attr->name;
+    attributeInfo.name     = attr->name ? attr->name : "";
     attributeInfo.format   = ToVertexInputAttributeFormat(attr->format);
 
     if(attributeInfo.location != ERROR_ATTRIBUTE_NOT_FOUND)

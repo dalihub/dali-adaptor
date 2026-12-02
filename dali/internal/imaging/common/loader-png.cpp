@@ -141,6 +141,12 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
     return false;
   }
 
+  if(DALI_UNLIKELY(setjmp(png_jmpbuf(png))))
+  {
+    DALI_LOG_ERROR("error while preparing PNG imag\n");
+    return false;
+  }
+
   Pixel::Format pixelFormat = Pixel::RGBA8888;
 
   // decide pixel format
@@ -272,12 +278,6 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
 
   png_read_update_info(png, info);
 
-  if(DALI_UNLIKELY(setjmp(png_jmpbuf(png))))
-  {
-    DALI_LOG_ERROR("error during png_read_image\n");
-    return false;
-  }
-
   uint32_t rowBytes = static_cast<uint32_t>(png_get_rowbytes(png, info));
 
   unsigned int bufferWidth  = GetTextureDimension(width);
@@ -324,6 +324,13 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
   for(y = 0; y < height; y++)
   {
     rows[y] = pixels + y * stride;
+  }
+
+  if(DALI_UNLIKELY(setjmp(png_jmpbuf(png))))
+  {
+    DALI_LOG_ERROR("error during png_read_image\n");
+    free(rows);
+    return false;
   }
 
   // decode image
@@ -462,14 +469,21 @@ bool EncodeToPng(const unsigned char* const pixelBuffer, Vector<unsigned char>& 
     }
   }
 
-  const int interlace = PNG_INTERLACE_NONE;
-
   png_structp png_ptr = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
   if(DALI_UNLIKELY(!png_ptr))
   {
     DALI_LOG_ERROR("Fail to create png_structp for png version" PNG_LIBPNG_VER_STRING "\n");
     return false;
   }
+
+  // Establish an error handler before calling libpng again.
+  if(DALI_UNLIKELY(setjmp(png_jmpbuf(png_ptr))))
+  {
+    DALI_LOG_ERROR("Fail to png_create_info_struct\n");
+    png_destroy_write_struct(&png_ptr, NULL);
+    return false;
+  }
+
   /* Allocate/initialize the image information data.  REQUIRED */
   png_infop info_ptr = png_create_info_struct(png_ptr);
   if(DALI_UNLIKELY(!info_ptr))
@@ -520,6 +534,8 @@ bool EncodeToPng(const unsigned char* const pixelBuffer, Vector<unsigned char>& 
   }
 
   // Set the image information:
+  const int interlace = PNG_INTERLACE_NONE;
+
   png_set_IHDR(png_ptr, info_ptr, static_cast<png_uint_32>(width), static_cast<png_uint_32>(height), 8, pngPixelFormat, interlace, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
 
   // Start to output the PNG data to our buffer:

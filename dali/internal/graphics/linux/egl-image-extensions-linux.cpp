@@ -25,6 +25,8 @@
 
 #include <EGL/eglext.h>
 
+#include <cstring>
+
 #include <dali/integration-api/debug.h>
 
 // INTERNAL INCLUDES
@@ -37,6 +39,10 @@ namespace
 PFNEGLCREATEIMAGEKHRPROC            eglCreateImageKHRProc            = 0;
 PFNEGLDESTROYIMAGEKHRPROC           eglDestroyImageKHRProc           = 0;
 PFNGLEGLIMAGETARGETTEXTURE2DOESPROC glEGLImageTargetTexture2DOESProc = 0;
+
+const char* EGL_KHR_IMAGE_PIXMAP = "EGL_KHR_image_pixmap";
+
+DALI_INIT_TIME_CHECKER_FILTER(gTimeCheckerFilter, DALI_EGL_PERFORMANCE_LOG_THRESHOLD_TIME);
 } // unnamed namespace
 
 namespace DALI_NAMESPACE
@@ -45,8 +51,14 @@ namespace Internal
 {
 namespace Adaptor
 {
+struct EglImageExtensions::Impl
+{
+  bool mIsPixmapExtensionSupported{false};
+};
+
 EglImageExtensions::EglImageExtensions(EglImplementation* eglImpl)
-: mEglImplementation(eglImpl),
+: mImpl(new Impl()),
+  mEglImplementation(eglImpl),
   mImageKHRInitialized(false),
   mImageKHRInitializeFailed(false)
 {
@@ -55,6 +67,7 @@ EglImageExtensions::EglImageExtensions(EglImplementation* eglImpl)
 
 EglImageExtensions::~EglImageExtensions()
 {
+  delete mImpl;
 }
 
 void* EglImageExtensions::CreateImageKHR(EGLClientBuffer clientBuffer)
@@ -69,18 +82,24 @@ void* EglImageExtensions::CreateImageKHR(EGLClientBuffer clientBuffer)
     return NULL;
   }
 
+  if(!mImpl->mIsPixmapExtensionSupported)
+  {
+    return NULL;
+  }
+
   // Use the EGL image extension
   const EGLint attribs[] =
     {
       EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
 
+  DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
   EGLImageKHR eglImage = eglCreateImageKHRProc(mEglImplementation->GetDisplay(),
                                                EGL_NO_CONTEXT,
                                                EGL_NATIVE_PIXMAP_KHR,
                                                clientBuffer,
                                                attribs);
+  DALI_TIME_CHECKER_END_WITH_MESSAGE(gTimeCheckerFilter, "eglCreateImageKHRProc");
 
-  DALI_ASSERT_DEBUG(EGL_NO_IMAGE_KHR != eglImage && "X11Image::GlExtensionCreate eglCreateImageKHR failed!\n");
   if(EGL_NO_IMAGE_KHR == eglImage)
   {
     EGLint error = eglGetError();
@@ -127,6 +146,7 @@ void* EglImageExtensions::CreateImageKHR(EGLClientBuffer clientBuffer)
       }
     }
   }
+  DALI_ASSERT_DEBUG(EGL_NO_IMAGE_KHR != eglImage && "X11Image::GlExtensionCreate eglCreateImageKHR failed!\n");
 
   return eglImage;
 }
@@ -147,7 +167,9 @@ void EglImageExtensions::DestroyImageKHR(void* eglImageKHR)
 
   EGLImageKHR eglImage = static_cast<EGLImageKHR>(eglImageKHR);
 
+  DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
   EGLBoolean result = eglDestroyImageKHRProc(mEglImplementation->GetDisplay(), eglImage);
+  DALI_TIME_CHECKER_END_WITH_MESSAGE(gTimeCheckerFilter, "eglDestroyImageKHRProc");
 
   if(EGL_FALSE == result)
   {
@@ -194,7 +216,9 @@ void EglImageExtensions::TargetTextureKHR(void* eglImageKHR)
     }
 #endif
 
+    DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
     glEGLImageTargetTexture2DOESProc(GL_TEXTURE_2D, reinterpret_cast<GLeglImageOES>(eglImage));
+    DALI_TIME_CHECKER_END_WITH_MESSAGE(gTimeCheckerFilter, "glEGLImageTargetTexture2DOESProc");
 
 #ifdef EGL_ERROR_CHECKING
     glError = glGetError();
@@ -208,7 +232,9 @@ void EglImageExtensions::TargetTextureKHR(void* eglImageKHR)
 
 void EglImageExtensions::OnDisplayInitialized()
 {
+  DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
   EglImageExtensionsLinuxDmaBuf::OnDisplayInitialized(*mEglImplementation);
+  DALI_TIME_CHECKER_END_WITH_MESSAGE(gTimeCheckerFilter, "EglImageExtensionsLinuxDmaBuf::OnDisplayInitialized");
 }
 
 void EglImageExtensions::InitializeEglImageKHR()
@@ -228,6 +254,21 @@ void EglImageExtensions::InitializeEglImageKHR()
   else
   {
     mImageKHRInitializeFailed = true;
+  }
+
+  DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
+  const char*       extensions = eglQueryString(mEglImplementation->GetDisplay(), EGL_EXTENSIONS);
+  const std::string extensionStr(DALI_LIKELY(extensions) ? extensions : "");
+  DALI_TIME_CHECKER_END_WITH_MESSAGE(gTimeCheckerFilter, "eglQueryString(EGL_EXTENSIONS)");
+
+  auto found = extensionStr.find(EGL_KHR_IMAGE_PIXMAP);
+  if(found != std::string::npos)
+  {
+    mImpl->mIsPixmapExtensionSupported = true;
+  }
+  else
+  {
+    DALI_LOG_ERROR("EGL_KHR_image_pixmap is unavailable; EGL_NATIVE_PIXMAP_KHR images are not supported\n");
   }
 }
 

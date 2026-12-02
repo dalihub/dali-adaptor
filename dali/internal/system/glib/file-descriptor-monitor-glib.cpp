@@ -45,7 +45,18 @@ public:
     mPollSource(nullptr)
   {
     mPollSource = g_unix_fd_source_new(fileDescriptor, eventsToMonitor);
-    g_source_set_callback(mPollSource, reinterpret_cast<GSourceFunc>(reinterpret_cast<void (*)()>(PollCallback)), this, nullptr);
+#if defined(__clang__)
+#if __has_warning("-Wcast-function-type-strict")
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wcast-function-type-strict"
+#endif
+#endif
+    g_source_set_callback(mPollSource, G_SOURCE_FUNC(PollCallback), this, nullptr);
+#if defined(__clang__)
+#if __has_warning("-Wcast-function-type-strict")
+#pragma clang diagnostic pop
+#endif
+#endif
     g_source_attach(mPollSource, GetMainLoopContext());
   }
 

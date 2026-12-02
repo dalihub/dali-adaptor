@@ -48,6 +48,29 @@ int UtcDaliFontClientLogDisabledP(void)
   END_TEST;
 }
 
+int UtcDaliFontClientConvertBorrowedGrayBitmap(void)
+{
+  unsigned char pixels[] = {0, 64, 128, 255};
+  FT_Bitmap     bitmap{};
+  bitmap.width      = 2u;
+  bitmap.rows       = 2u;
+  bitmap.pitch      = 2;
+  bitmap.pixel_mode = FT_PIXEL_MODE_GRAY;
+  bitmap.buffer     = pixels;
+
+  TextAbstraction::GlyphBufferData upright;
+  TextAbstraction::Internal::ConvertBitmap(upright, bitmap, false);
+  DALI_TEST_CHECK(!upright.isBufferOwned);
+  DALI_TEST_CHECK(upright.buffer == pixels);
+
+  TextAbstraction::GlyphBufferData italic;
+  TextAbstraction::Internal::ConvertBitmap(italic, bitmap, true);
+  DALI_TEST_CHECK(italic.isBufferOwned);
+  DALI_TEST_CHECK(italic.buffer && italic.buffer != pixels);
+  DALI_TEST_CHECK(bitmap.buffer == pixels);
+  END_TEST;
+}
+
 int UtcDaliFontClient(void)
 {
   const int ORDERED_VALUES[] = {-1, 50, 63, 75, 87, 100, 113, 125, 150, 200};

@@ -45,6 +45,9 @@ public:
    * @return The native window id
    */
   virtual int GetNativeWindowId() = 0;
+
+protected:
+  ~NativeWindowInterface() = default; // deliberately non-virtual these are transient objects and we don't want to pay for the vtable.
 };
 
 class SurfaceFactory

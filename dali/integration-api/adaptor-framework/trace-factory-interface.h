@@ -31,6 +31,9 @@ public:
    * Only need to use once per thread, before any processing occurs.
    */
   virtual void InstallTraceFunction() const = 0;
+
+protected:
+  ~TraceFactoryInterface() = default; // deliberately non-virtual these are transient objects and we don't want to pay for the vtable.
 };
 
 } //namespace DALI_NAMESPACE

@@ -1310,6 +1310,22 @@ int UtcDaliPixelBufferOperationsDevelCrop03P(void)
   END_TEST;
 }
 
+int UtcDaliPixelBufferOperationsCropAtImageEdge(void)
+{
+  TestApplication application;
+  PixelBuffer     image  = CreateSequentialL8(2u, 2u);
+  const uint8_t*  pixels = image.GetBuffer();
+
+  DevelPixelBufferOperations::Crop(image, 2u, 0u, 1u, 1u);
+  DALI_TEST_CHECK(image.GetBuffer() == pixels);
+  DevelPixelBufferOperations::Crop(image, 0u, 2u, 1u, 1u);
+  DALI_TEST_CHECK(image.GetBuffer() == pixels);
+  DALI_TEST_EQUALS(image.GetWidth(), 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(image.GetHeight(), 2u, TEST_LOCATION);
+  CheckL8Pixels(image, {0, 1, 2, 3}, TEST_LOCATION);
+  END_TEST;
+}
+
 int UtcDaliPixelBufferOperationsDevelRotate01P(void)
 {
   TestApplication application;
@@ -1608,5 +1624,106 @@ int UtcDaliPixelBufferOperationsDevelApplyCenterCropMinimumDimensions(void)
       DALI_TEST_EQUALS(image.GetBuffer()[byte], 255u, TEST_LOCATION);
     }
   }
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsReplacedBufferKeepsPreMultipliedP(void)
+{
+  TestApplication application;
+
+  // An operation that replaces the buffer moves or resamples the pixels, so they are still to be
+  // read the way they were declared.
+  for(const bool preMultiplied : {true, false})
+  {
+    tet_printf("Declared as pre-multiplied: %d\n", preMultiplied);
+
+    Dali::PixelBuffer cropped = Dali::PixelBuffer::New(8u, 8u, Pixel::RGBA8888);
+    FillCheckerboard(cropped);
+    cropped.SetAlphaPreMultiplied(preMultiplied);
+    DevelPixelBufferOperations::Crop(cropped, 1u, 1u, 4u, 4u);
+    DALI_TEST_EQUALS(cropped.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(cropped.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+
+    Dali::PixelBuffer resized = Dali::PixelBuffer::New(8u, 8u, Pixel::RGBA8888);
+    FillCheckerboard(resized);
+    resized.SetAlphaPreMultiplied(preMultiplied);
+    DALI_TEST_EQUALS(PixelBufferOperations::Resize(resized, 4u, 4u), true, TEST_LOCATION);
+    DALI_TEST_EQUALS(resized.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(resized.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+
+    // 16x8 to 4x4: cropped to 8x8, then resized
+    Dali::PixelBuffer centerCropped = Dali::PixelBuffer::New(16u, 8u, Pixel::RGBA8888);
+    FillCheckerboard(centerCropped);
+    centerCropped.SetAlphaPreMultiplied(preMultiplied);
+    DevelPixelBufferOperations::ApplyCenterCrop(centerCropped, 4u, 4u);
+    DALI_TEST_EQUALS(centerCropped.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(centerCropped.GetHeight(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(centerCropped.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+
+    // 8x4 to 4x4: resized to 4x2, then padded
+    Dali::PixelBuffer letterboxed = Dali::PixelBuffer::New(8u, 4u, Pixel::RGBA8888);
+    FillCheckerboard(letterboxed);
+    letterboxed.SetAlphaPreMultiplied(preMultiplied);
+    DevelPixelBufferOperations::ApplyLetterbox(letterboxed, 4u, 4u);
+    DALI_TEST_EQUALS(letterboxed.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(letterboxed.GetHeight(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(letterboxed.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+
+    // 2x2 to 4x4: padded only
+    Dali::PixelBuffer padded = Dali::PixelBuffer::New(2u, 2u, Pixel::RGBA8888);
+    FillCheckerboard(padded);
+    padded.SetAlphaPreMultiplied(preMultiplied);
+    DevelPixelBufferOperations::ApplyLetterbox(padded, 4u, 4u);
+    DALI_TEST_EQUALS(padded.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(padded.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+  }
+
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsDevelApplyMaskPreMultipliedP(void)
+{
+  TestApplication application;
+
+  // A half transparent mask
+  Dali::PixelBuffer maskData = Dali::PixelBuffer::New(2u, 2u, Pixel::L8);
+  memset(maskData.GetBuffer(), 0x80, maskData.GetBufferSize());
+
+  // An opaque white image declared as pre-multiplied, larger than the mask
+  Dali::PixelBuffer imageData = Dali::PixelBuffer::New(4u, 4u, Pixel::RGBA8888);
+  memset(imageData.GetBuffer(), 0xff, imageData.GetBufferSize());
+  imageData.SetAlphaPreMultiplied(true);
+
+  // Cropping to the mask replaces the buffer before the mask is applied
+  DevelPixelBufferOperations::ApplyMask(imageData, maskData, 1.0f, true);
+
+  DALI_TEST_EQUALS(imageData.GetWidth(), 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(imageData.GetHeight(), 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(imageData.IsAlphaPreMultiplied(), true, TEST_LOCATION);
+
+  // The cropped image is still known to be pre-multiplied, so the mask scales its colours along with its alpha
+  const uint8_t* pixels = imageData.GetBuffer();
+  for(uint32_t channel = 0u; channel < 4u; ++channel)
+  {
+    DALI_TEST_EQUALS(static_cast<uint32_t>(pixels[channel]), 0x80u, TEST_LOCATION);
+  }
+
+  // An image without an alpha channel is converted to RGBA8888 with the mask as its alpha. The colours
+  // are not multiplied by the mask, so the result is not pre-multiplied whatever the image declared.
+  Dali::PixelBuffer opaqueData = CreateFilledRGB888(2u, 2u, 0xff, 0xff, 0xff);
+  DevelPixelBufferOperations::MultiplyColorByAlpha(opaqueData);
+  DALI_TEST_EQUALS(opaqueData.IsAlphaPreMultiplied(), true, TEST_LOCATION);
+
+  DevelPixelBufferOperations::ApplyMask(opaqueData, maskData);
+
+  DALI_TEST_EQUALS(opaqueData.GetPixelFormat(), Pixel::RGBA8888, TEST_LOCATION);
+  DALI_TEST_EQUALS(opaqueData.IsAlphaPreMultiplied(), false, TEST_LOCATION);
+  pixels = opaqueData.GetBuffer();
+  for(uint32_t channel = 0u; channel < 3u; ++channel)
+  {
+    DALI_TEST_EQUALS(static_cast<uint32_t>(pixels[channel]), 0xffu, TEST_LOCATION);
+  }
+  DALI_TEST_CHECK(pixels[3] < 0xffu);
+
   END_TEST;
 }
