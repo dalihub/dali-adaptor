@@ -23,6 +23,11 @@
 #include <dali/integration-api/scene.h>
 #include <dali/public-api/signals/connection-tracker.h>
 #include <dali/public-api/signals/dali-signal.h>
+#if defined(DALI_PROFILE_WINDOWS)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 // INTERNAL INCLUDES
 #include <dali/integration-api/adaptor-framework/render-surface-interface.h>
@@ -180,21 +185,6 @@ public: // API
    */
   void SetFrontBufferRenderingEnabled(bool enable);
 
-  /**
-   * @brief Stops presenting frames to the surface until ResumePresentation() is called.
-   *
-   * Blocks for a limited time until the frame being rendered is presented and the presented frames are committed to the display server.
-   * @note Called by the window when it is hidden. Update and off-screen rendering continue.
-   */
-  void PausePresentation();
-
-  /**
-   * @brief Resumes presenting frames to the surface.
-   *
-   * @note Called by the window when it is shown.
-   */
-  void ResumePresentation();
-
 public: // from Dali::Integration::RenderSurfaceInterface
   /**
    * @copydoc Dali::Integration::RenderSurfaceInterface::GetPositionSize()
@@ -341,48 +331,12 @@ protected:
   WindowRenderSurface& operator=(const WindowRenderSurface& rhs) = delete;
 
 private:
-  /**
-   * @brief Owns a sync fence created by the window base.
-   */
-  class SyncFence
-  {
-  public:
-    SyncFence();
-    SyncFence(WindowBase& windowBase, int fileDescriptor);
-    ~SyncFence();
-
-    SyncFence(SyncFence&& rhs) noexcept;
-    SyncFence& operator=(SyncFence&& rhs) noexcept;
-
-    SyncFence(const SyncFence&)            = delete;
-    SyncFence& operator=(const SyncFence&) = delete;
-
-    /**
-     * @brief Gets the file descriptor of the fence.
-     *
-     * @return The file descriptor, or -1 if there is no fence
-     */
-    int GetFileDescriptor() const;
-
-    /**
-     * @brief Blocks until the fence is signaled.
-     *
-     * @param[in] timeoutMilliseconds The maximum time to wait in milliseconds
-     * @return True if signaled or there is no fence, false if timed out or failed
-     */
-    bool Wait(int32_t timeoutMilliseconds) const;
-
-  private:
-    WindowBase* mWindowBase;
-    int         mFileDescriptor;
-  };
-
   struct FrameCallbackInfo
   {
-    FrameCallbackInfo(Dali::Integration::Scene::FrameCallbackContainer& callbackList, SyncFence&& fence)
+    FrameCallbackInfo(Dali::Integration::Scene::FrameCallbackContainer& callbackList, int fd)
     : callbacks(),
       fileDescriptorMonitor(),
-      syncFence(std::move(fence))
+      fileDescriptor(fd)
     {
       // Transfer owership of the CallbackBase
       for(auto&& iter : callbackList)
@@ -395,11 +349,16 @@ private:
     {
       // Delete FileDescriptorMonitor before close fd.
       fileDescriptorMonitor.reset();
+#if defined(DALI_PROFILE_WINDOWS)
+      _close(fileDescriptor);
+#else
+      close(fileDescriptor);
+#endif
     }
 
     Dali::Integration::Scene::FrameCallbackContainer callbacks;
     std::unique_ptr<FileDescriptorMonitor>           fileDescriptorMonitor;
-    SyncFence                                        syncFence;
+    int                                              fileDescriptor;
   };
 
   using FrameCallbackInfoContainer = std::vector<std::unique_ptr<FrameCallbackInfo>>;
@@ -423,15 +382,13 @@ private:                                              // Data
   int                                  mScreenRotationAngle;
   uint32_t                             mDpiHorizontal;
   uint32_t                             mDpiVertical;
-  std::vector<BoundsInteger>           mDamagedRects{};  ///< Keeps collected damaged render items rects for one render pass. These rects are rotated by scene orientation.
-  SyncFence                            mCommitSyncFence; ///< Signaled when the last presented frame is committed. Protected by mMutex.
+  std::vector<BoundsInteger>           mDamagedRects{}; ///< Keeps collected damaged render items rects for one render pass. These rects are rotated by scene orientation.
 
   bool mIsImeWindowSurface;
   bool mNeedWindowRotationAcknowledgement;
   bool mIsWindowOrientationChanging;
   bool mIsFrontBufferRendering;
   bool mIsFrontBufferRenderingChanged;
-  bool mIsPresentationPaused; ///< Protected by mMutex.
 
 }; // class WindowRenderSurface
 

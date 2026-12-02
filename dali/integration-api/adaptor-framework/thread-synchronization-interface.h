@@ -2,7 +2,7 @@
 #define DALI_INTEGRATION_THREAD_SYNCHRONIZATION_INTERFACE_H
 
 /*
- * Copyright (c) 2026 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2020 Samsung Electronics Co., Ltd.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,19 +18,11 @@
  *
  */
 
-// EXTERNAL INCLUDES
-#include <cstdint>
-
 // INTERNAL INCLUDES
 #include <dali/public-api/common/dali-namespace.h>
 
 namespace DALI_NAMESPACE
 {
-namespace Integration
-{
-class RenderSurfaceInterface;
-}
-
 /**
  * @brief Interface for the ThreadSyncrhonization handler.
  *
@@ -49,23 +41,6 @@ public:
    * @note Should only be called by the Event Thread if post-rendering is required.
    */
   virtual void PostRenderComplete() = 0;
-
-  /////////////////////////////////////////////////////////////////////////////////////////////////
-  // Called by the Event Thread
-  /////////////////////////////////////////////////////////////////////////////////////////////////
-
-  /**
-   * @brief Blocks the event thread until the render thread finishes rendering the given surface.
-   *
-   * Returns immediately if the surface is not being rendered.
-   * The post-rendering of the surface does not wait for its completion meanwhile.
-   *
-   * @param[in] surface The surface to wait for
-   * @param[in] timeoutMilliseconds The maximum time to wait in milliseconds
-   * @return True if the surface is not being rendered, false if timed out
-   * @note Should only be called by the Event Thread.
-   */
-  virtual bool WaitForSurfaceRenderFinished(Integration::RenderSurfaceInterface& surface, uint32_t timeoutMilliseconds) = 0;
 
   /////////////////////////////////////////////////////////////////////////////////////////////////
   // Called by the Render Thread if post-rendering is required
