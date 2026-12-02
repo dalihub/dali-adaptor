@@ -22,6 +22,7 @@
 // EXTERNAL INCLUDES
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -144,6 +145,20 @@ public:
       views.push_back(ToTizenEntityView(entityData));
     }
     DALI_LOG_INFO(gLogFilter, Debug::Verbose, "EntityData host GetAnnotatedViews: response count=%zu\n", views.size());
+    return Generated::TizenEntityStatus(true, std::string());
+  }
+
+  Generated::TizenEntityStatus GetScreenSummary(std::optional<Generated::TizenEntityScreenSummary>& screen) override
+  {
+    DALI_LOG_INFO(gLogFilter, Debug::Verbose, "EntityData host GetScreenSummary: request\n");
+    std::string summary;
+    if(!mService.GetScreenSummary(summary))
+    {
+      DALI_LOG_INFO(gLogFilter, Debug::Verbose, "EntityData host GetScreenSummary: no summary available\n");
+      return Generated::TizenEntityStatus(false, "unavailable: no screen summary");
+    }
+    screen = Generated::TizenEntityScreenSummary(std::nullopt, std::nullopt, std::move(summary));
+    DALI_LOG_INFO(gLogFilter, Debug::Verbose, "EntityData host GetScreenSummary: response\n");
     return Generated::TizenEntityStatus(true, std::string());
   }
 
