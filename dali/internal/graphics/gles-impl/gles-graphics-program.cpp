@@ -633,21 +633,9 @@ bool ProgramImpl::LoadProgramBinary()
 
   if(result)
   {
-    // SaveProgramBinary() only installs a new binary if the cache file is absent.
-    const auto removeInvalidCache = [&programBinaryName]()
-    {
-      std::error_code cacheRemovalError;
-      std::filesystem::remove(programBinaryName, cacheRemovalError);
-      if(cacheRemovalError)
-      {
-        DALI_LOG_ERROR("Failed to remove shader cache file [%s]: %s\n", programBinaryName.c_str(), cacheRemovalError.message().c_str());
-      }
-    };
-
     if(buffer.Size() == 0)
     {
       DALI_LOG_ERROR("Can't load binary shader from file [%s]\n", programBinaryName.c_str());
-      removeInvalidCache();
       return false;
     }
 
@@ -686,11 +674,10 @@ bool ProgramImpl::LoadProgramBinary()
     {
       char    output[4096];
       GLsizei size{0u};
-      output[0] = '\0'; // The info log could be not written.
       gl->GetProgramInfoLog(mImpl->glProgram, 4096, &size, output);
 
-      DALI_LOG_ERROR("glProgramBinary[%s] failed: %s. Need to re-compile shader\n", mImpl->name.c_str(), output);
-      removeInvalidCache();
+      // log on error
+      DALI_LOG_ERROR("glProgramBinary[%s] failed:\n%s. Need to re-compile shader\n", mImpl->name.c_str(), output);
       return false;
     }
   }
