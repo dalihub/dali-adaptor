@@ -23,6 +23,8 @@
 class NativeWindowDummyImpl : public Dali::Graphics::NativeWindowInterface
 {
 public:
+  virtual ~NativeWindowDummyImpl() = default;
+
   Dali::Any GetNativeWindow() override
   {
     return {};

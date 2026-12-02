@@ -122,7 +122,7 @@ struct FontFaceCacheItem : public FontCacheItemInterface
   FontFaceCacheItem(const FontFaceCacheItem& rhs) = delete; // Do not use copy construct
   FontFaceCacheItem(FontFaceCacheItem&& rhs) noexcept;
 
-  ~FontFaceCacheItem();
+  virtual ~FontFaceCacheItem();
 
   /**
    * @copydoc FontCacheItemInterface::GetFontMetrics()

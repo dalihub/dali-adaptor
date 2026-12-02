@@ -785,6 +785,20 @@ private:
   void CreateInternalWindow(PositionSize positionSize);
 
   /**
+   * @brief Releases everything this window base acquired.
+   *
+   * Called by the destructor, and by the constructor when Initialize() throws
+   * (the destructor does not run in that case). Safe to call on a partially
+   * initialized object.
+   */
+  void Finalize();
+
+  /**
+   * @brief Drop the reference on the shared display taken by this window, if any, and clear mTcoreDisplay.
+   */
+  void ReleaseOwnedDisplay();
+
+  /**
    * @brief Return the window's position and size to recalulate with the default system coordinates.
    * It is used when window is moved or resized for native tcore wayland window system.
    *
@@ -899,6 +913,7 @@ private:
 
   bool mVisible : 1;
   bool mOwnSurface;
+  bool mOwnDisplay; ///< True if mTcoreDisplay holds a reference taken through TcoreWlAcquireDisplay()
   bool mIsFrontBufferRendering;
   bool mIsIMEWindowInitialized;
   bool mIsBottom;

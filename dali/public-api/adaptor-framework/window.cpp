@@ -363,6 +363,11 @@ Dali::String Window::GetScreen() const
   return ToDaliString(GetImplementation(*this).GetScreen());
 }
 
+Int32Pair Window::GetScreenSize() const
+{
+  return GetImplementation(*this).GetScreenSize();
+}
+
 void Window::FeedTouchEvent(const Dali::TouchEvent& touchEvent)
 {
   Integration::TouchEvent convertedEvent(touchEvent);
@@ -512,22 +517,12 @@ bool Window::IsScreenReaderAutoReadEnabled() const
   return GetImplementation(*this).IsScreenReaderAutoReadEnabled();
 }
 
-void Window::AddFrameRenderedCallback(CallbackBase* callback, int32_t frameId)
-{
-  GetImplementation(*this).AddFrameRenderedCallback(std::unique_ptr<CallbackBase>(callback), frameId);
-}
-
 void Window::AddFrameRenderedCallback(Callback<void(int32_t)> callback, int32_t frameId)
 {
   if(callback)
   {
     GetImplementation(*this).AddFrameRenderedCallback(std::unique_ptr<CallbackBase>(callback.Release()), frameId);
   }
-}
-
-void Window::AddFramePresentedCallback(CallbackBase* callback, int32_t frameId)
-{
-  GetImplementation(*this).AddFramePresentedCallback(std::unique_ptr<CallbackBase>(callback), frameId);
 }
 
 void Window::AddFramePresentedCallback(Callback<void(int32_t)> callback, int32_t frameId)

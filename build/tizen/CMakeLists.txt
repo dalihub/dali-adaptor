@@ -48,6 +48,7 @@ OPTION(ENABLE_TRACE             "Enable Trace" OFF)
 OPTION(ENABLE_TRACE_STREAMLINE  "Enable Trace (Streamline)" OFF)
 OPTION(ENABLE_WARNING_TO_ERROR  "Enable -Werror option" ON)
 OPTION(ENABLE_PREINITIALIZE_ADAPTOR "Enable PreInitialized Adaptor" ON)
+OPTION(ENABLE_HEIF_LOADER       "Support HEIF format load" OFF)
 
 # deps-check.cmake is intentionally not loaded on Windows because it relies on
 # pkg-config and Tizen/Unix packages.  Keep the profile variables that it would
@@ -352,6 +353,31 @@ INCLUDE( module-list.cmake )
 # Include profile specific setup
 INCLUDE( profiles/${PROFILE_LCASE}-profile.cmake )
 
+# Suppress warnings in these bundled third-party sources only.
+IF(CMAKE_C_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  SET_SOURCE_FILES_PROPERTIES(
+    ${static_libraries_libunibreak_src_files}
+    ${static_libraries_glyphy_src_files}
+    ${static_libraries_nanosvg_src_files}
+    PROPERTIES COMPILE_OPTIONS -w
+  )
+ENDIF()
+
+# Treat external profile dependencies as system headers. Keep the installed
+# DALi core headers as regular includes so warnings in DALi code remain visible.
+SET(ADAPTOR_SYSTEM_INCLUDE_DIRECTORIES ${PROFILE_INCLUDE_DIRECTORIES})
+IF(DALICORE_INCLUDE_DIRS)
+  LIST(REMOVE_ITEM ADAPTOR_SYSTEM_INCLUDE_DIRECTORIES ${DALICORE_INCLUDE_DIRS})
+ENDIF()
+IF(ADAPTOR_SYSTEM_INCLUDE_DIRECTORIES)
+  GET_DIRECTORY_PROPERTY(ADAPTOR_COMPILE_OPTIONS COMPILE_OPTIONS)
+  FOREACH(ADAPTOR_SYSTEM_INCLUDE_DIRECTORY IN LISTS ADAPTOR_SYSTEM_INCLUDE_DIRECTORIES)
+    LIST(REMOVE_ITEM ADAPTOR_COMPILE_OPTIONS "-I${ADAPTOR_SYSTEM_INCLUDE_DIRECTORY}")
+    LIST(REMOVE_ITEM DALI_CFLAGS "-I${ADAPTOR_SYSTEM_INCLUDE_DIRECTORY}")
+  ENDFOREACH()
+  SET_PROPERTY(DIRECTORY PROPERTY COMPILE_OPTIONS "${ADAPTOR_COMPILE_OPTIONS}")
+ENDIF()
+
 IF ( ENABLE_ATSPI )
   SET( SOURCES ${SOURCES} ${adaptor_accessibility_atspi_bridge_src_files} )
 ELSE()
@@ -394,6 +420,10 @@ INCLUDE_DIRECTORIES(
   ${VCPKG_INCLUDE_DIR}
   ${INCLUDE_DIR}
 )
+
+IF(ADAPTOR_SYSTEM_INCLUDE_DIRECTORIES)
+  INCLUDE_DIRECTORIES(SYSTEM ${ADAPTOR_SYSTEM_INCLUDE_DIRECTORIES})
+ENDIF()
 
 SET(LIBTYPE SHARED)
 IF(STATIC)
@@ -496,6 +526,9 @@ IF(DEFINED ADAPTOR_GRAPHICS_GLES_SOURCES AND DEFINED ADAPTOR_GRAPHICS_VULKAN_SOU
     SET(ADAPTOR_GRAPHICS_GLES_NAME "${name}-gles")
     ADD_LIBRARY(${ADAPTOR_GRAPHICS_GLES_NAME} ${LIBTYPE} ${ADAPTOR_GRAPHICS_GLES_SOURCES})
     TARGET_COMPILE_OPTIONS(${ADAPTOR_GRAPHICS_GLES_NAME} PRIVATE ${DALI_CFLAGS} ${COVERAGE})
+    IF(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      TARGET_COMPILE_OPTIONS(${ADAPTOR_GRAPHICS_GLES_NAME} PRIVATE -Wno-cast-function-type-strict)
+    ENDIF()
     TARGET_LINK_LIBRARIES(${ADAPTOR_GRAPHICS_GLES_NAME}
             ${name}
             ${DALICORE_LDFLAGS}
@@ -524,6 +557,9 @@ IF(DEFINED ADAPTOR_GRAPHICS_GLES_SOURCES AND DEFINED ADAPTOR_GRAPHICS_VULKAN_SOU
     SET(ADAPTOR_GRAPHICS_VULKAN_NAME "${name}-vulkan")
     ADD_LIBRARY(${ADAPTOR_GRAPHICS_VULKAN_NAME} ${LIBTYPE} ${ADAPTOR_GRAPHICS_VULKAN_SOURCES})
     TARGET_COMPILE_OPTIONS(${ADAPTOR_GRAPHICS_VULKAN_NAME} PRIVATE -DVULKAN_HPP_NO_EXCEPTIONS ${DALI_CFLAGS} ${COVERAGE})
+    IF(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      TARGET_COMPILE_OPTIONS(${ADAPTOR_GRAPHICS_VULKAN_NAME} PRIVATE -Wno-cast-function-type-strict)
+    ENDIF()
     IF(ANDROID_PROFILE)
       TARGET_COMPILE_OPTIONS(${ADAPTOR_GRAPHICS_VULKAN_NAME} PRIVATE -DVK_USE_PLATFORM_ANDROID_KHR=1)
     ENDIF()
@@ -757,6 +793,20 @@ INSTALL( FILES ${devel_api_text_abstraction_header_files} DESTINATION ${tizentex
 # Install Android framework headers for Android build
 INSTALL( FILES ${adaptor_integration_api_android_header_files} DESTINATION ${androidadaptorintegrationapidir} )
 
+# Keep the existing integration-api/adaptors include path in the DALi 3 SDK,
+# independently of the optional DALi 2 package and library aliases.
+GET_FILENAME_COMPONENT( adaptor_integration_install_dir "${INCLUDE_DIR}/dali/integration-api" ABSOLUTE BASE_DIR "${CMAKE_INSTALL_PREFIX}" )
+INSTALL( CODE "
+  set(_integration_dir \"\$ENV{DESTDIR}${adaptor_integration_install_dir}\")
+  set(_adaptors \"\${_integration_dir}/adaptors\")
+  file(REMOVE_RECURSE \"\${_adaptors}\")
+  file(CREATE_LINK adaptor-framework \"\${_adaptors}\" SYMBOLIC RESULT _result)
+  if(NOT _result EQUAL 0)
+    # Windows installations may not have permission to create symbolic links.
+    file(COPY \"\${_integration_dir}/adaptor-framework/\" DESTINATION \"\${_adaptors}\")
+  endif()
+" )
+
 # Install DOXY
 SET( packagedoxydir ${INCLUDE_DIR}/dali/doc )
 SET( package_doxy_dir ${ADAPTOR_ROOT}/doc )
@@ -815,8 +865,6 @@ IF( ENABLE_PKG_CONFIGURE )
   dali_legacy_pkgconfig_alias(${ADAPTOR_PKG_CFG_FILE} dali2-adaptor)
   dali_legacy_pkgconfig_alias(${ADAPTOR_INTEGRATION_PKG_CFG_FILE} dali2-adaptor-integration)
 ENDIF()
-# 2.x shipped integration-api/adaptors as a link to adaptor-framework.
-dali_legacy_alias(${INCLUDE_DIR}/dali/integration-api/adaptors adaptor-framework)
 # The data directory under its 2.x name: share/dali -> share/dali<major>.
 IF( UNIX AND NOT ANDROID_PROFILE )
   STRING(REGEX REPLACE "/+$" "" DALI_DATA_DIR_PATH "${dataReadOnlyDir}")
@@ -943,11 +991,12 @@ MESSAGE( STATUS "Enable Asan:                      ${ENABLE_ASAN}" )
 MESSAGE( STATUS "Enable Trace:                     ${ENABLE_TRACE_STRING}" )
 MESSAGE( STATUS "Enable VConf:                     ${ENABLE_VCONF}" )
 MESSAGE( STATUS "Enable PreInitialized Adaptor:    ${ENABLE_PREINITIALIZE_ADAPTOR}" )
+MESSAGE( STATUS "Enable heic image format:         ${ENABLE_HEIF_LOADER}")
 MESSAGE( STATUS "GlWindow Addon:                   ${GLWINDOW_ADDON_ENABLED}")
 MESSAGE( STATUS "Tizen Platform Config supported   ${TIZEN_PLATFORM_CONFIG_SUPPORTED_LOGMSG}")
 MESSAGE( STATUS "ThorVG version:                   ${THORVG_VERSION}")
-MESSAGE( STATUS "Compile flags:                    ${CMAKE_CXX_FLAGS}")
-MESSAGE( STATUS "Compile flags:                    ${CMAKE_C_FLAGS}")
+MESSAGE( STATUS "Compile CXX flags:                ${CMAKE_CXX_FLAGS}")
+MESSAGE( STATUS "Compile C flags:                  ${CMAKE_C_FLAGS}")
 MESSAGE( STATUS "CMAKE_SYSROOT:                    ${CMAKE_SYSROOT}")
 MESSAGE( STATUS "CMAKE_SYSTEM_INCLUDE_PATH:        ${CMAKE_SYSTEM_INCLUDE_PATH}")
 MESSAGE( STATUS "CMAKE_SYSTEM_LIBRARY_PATH:        ${CMAKE_SYSTEM_LIBRARY_PATH}")

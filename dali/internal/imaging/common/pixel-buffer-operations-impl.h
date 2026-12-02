@@ -1,5 +1,5 @@
-#ifndef DALI_INTERNAL_ADAPTOR_PIXEL_BUFFER_OPERATIONS_H
-#define DALI_INTERNAL_ADAPTOR_PIXEL_BUFFER_OPERATIONS_H
+#ifndef DALI_INTERNAL_ADAPTOR_PIXEL_BUFFER_OPERATIONS_IMPL_H
+#define DALI_INTERNAL_ADAPTOR_PIXEL_BUFFER_OPERATIONS_IMPL_H
 
 /*
  * Copyright (c) 2026 Samsung Electronics Co., Ltd.
@@ -84,6 +84,16 @@ void ApplyLetterbox(Dali::PixelBuffer& pixelBuffer, uint16_t width, uint16_t hei
 bool Rotate(Dali::PixelBuffer& pixelBuffer, Degree angle);
 
 /**
+ * @copydoc Dali::DevelPixelBufferOperations::FlipVertical()
+ */
+bool FlipVertical(Dali::PixelBuffer& pixelBuffer);
+
+/**
+ * @copydoc Dali::DevelPixelBufferOperations::FlipHorizontal()
+ */
+bool FlipHorizontal(Dali::PixelBuffer& pixelBuffer);
+
+/**
  * @copydoc Dali::DevelPixelBufferOperations::MultiplyColorByAlpha()
  */
 void MultiplyColorByAlpha(Dali::PixelBuffer& pixelBuffer);
@@ -122,4 +132,4 @@ Dali::PixelBuffer NewResize(Dali::PixelBuffer& inBuffer, ImageDimensions outDime
 
 } //namespace DALI_NAMESPACE
 
-#endif // DALI_INTERNAL_ADAPTOR_PIXEL_BUFFER_OPERATIONS_H
+#endif // DALI_INTERNAL_ADAPTOR_PIXEL_BUFFER_OPERATIONS_IMPL_H

@@ -114,6 +114,9 @@ void CanvasRendererGeneric::OnMakeTargetBuffer(const Vector2& size)
     return;
   }
 
+  // ThorVG rasterizes ARGB8888 with pre-multiplied colors.
+  mPixelBuffer.SetAlphaPreMultiplied(true);
+
 #ifdef THORVG_VERSION_1
   mTvgCanvas->target(reinterpret_cast<uint32_t*>(pBuffer), static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height), tvg::ColorSpace::ARGB8888);
 #else

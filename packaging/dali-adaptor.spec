@@ -18,6 +18,17 @@
 %{error:Tizen <= 10.0 ships the real DALi 2.x; dali2 aliases must not be built there}
 %endif
 
+# Temporary, for the Tizen Studio rootstrap. Its generator copies only the
+# files that the packages it names list themselves, and reaches a directory
+# link as an empty directory, so while the public rootstrap still names the
+# DALi 2.x packages and include paths the alias devel packages install real
+# copies of the headers under include/dali, beside those of dali2-devel,
+# which installs the directory in place of its link. Remove this once the
+# rootstrap names the dali3 packages and include/dali3.
+%if %{with dali2_aliases}
+%bcond_without dali2_include_copy
+%endif
+
 # rpm derives no Provides from a symbolic link, so the alias packages declare
 # the ELF ones themselves. 64-bit ELF provides carry a suffix.
 %if "%{__isa_bits}" == "64"
@@ -31,7 +42,7 @@
 
 Name:       dali3-adaptor
 Summary:    The DALi Tizen Adaptor
-Version:    3.0.0
+Version:    3.0.2
 Release:    1
 Group:      System/Libraries
 License:    Apache-2.0 and BSD-3-Clause and MIT and CC0-1.0 and Unlicense and Zlib
@@ -62,18 +73,17 @@ Requires:       glslang
 %endif
 
 %define tizen_platform_config_supported 1
-# BUILD_TCORE_ENABLE: 0 (default) = ECORE, 1 = TCORE, for Tizen 11 only.
+# BUILD_TCORE_ENABLE: 0 (default) = ECORE, 1 = TCORE.
+# The backend is decided by this build config only (regardless of the Tizen version).
 # Example: gbs build ... --define "BUILD_TCORE_ENABLE 1"
 # Resolve the backend here for both dependencies and build options.
 %{!?BUILD_TCORE_ENABLE:%global BUILD_TCORE_ENABLE 0}
 %global tizen_wayland_backend ECORE
-%if 0%{?tizen_version_major} == 11
 %if "%{BUILD_TCORE_ENABLE}" != "0" && "%{BUILD_TCORE_ENABLE}" != "1"
 %{error:BUILD_TCORE_ENABLE must be 0 or 1}
 %endif
 %if "%{BUILD_TCORE_ENABLE}" == "1"
 %global tizen_wayland_backend TCORE
-%endif
 %endif
 
 BuildRequires:  pkgconfig(libtzplatform-config)
@@ -96,7 +106,7 @@ BuildRequires:  dali3-integration-devel
 
 BuildRequires:  pkgconfig
 BuildRequires:  pkgconfig(rpc-port)
-BuildRequires:  gawk
+BuildRequires:  awk
 BuildRequires:  cmake
 BuildRequires:  python3
 BuildRequires:  giflib-devel
@@ -195,6 +205,13 @@ BuildRequires:  pkgconfig(feedback)
 
 BuildRequires:  pkgconfig(thorvg)
 
+# HEIF support only from Tizen 10 onwards
+%if 0%{?tizen_version_major} >= 10
+BuildRequires:  libheif
+BuildRequires:  libheif-devel
+BuildRequires:  pkgconfig(heif)
+%endif
+
 # For ASAN test
 %if "%{vd_asan}" == "1" || "%{asan}" == "1"
 BuildRequires: asan-force-options
@@ -263,6 +280,14 @@ Requires:   dali2
 Requires(post): /sbin/ldconfig
 Requires(postun): /sbin/ldconfig
 Provides:   libdali2-adaptor.so.2%{elf_suffix}
+
+# Keep the legacy profile names for existing image configurations and upgrades.
+Provides:   dali2-adaptor-profile_common = %{version}-%{release}
+Provides:   dali2-adaptor-profile_mobile = %{version}-%{release}
+Provides:   dali2-adaptor-profile_tv = %{version}-%{release}
+Obsoletes:  dali2-adaptor-profile_common < %{version}-%{release}
+Obsoletes:  dali2-adaptor-profile_mobile < %{version}-%{release}
+Obsoletes:  dali2-adaptor-profile_tv < %{version}-%{release}
 
 %description -n dali2-adaptor
 libdali2-adaptor.so.2, the internal libdali2-adaptor-*.so names, dalireslog.sh and share/dali as links to their dali3 counterparts, for binaries built against DALi 2.x. Goes away once the applications have moved to dali3.
@@ -396,6 +421,11 @@ cmake_flags="$cmake_flags -DENABLE_WARNING_TO_ERROR=OFF"
 CXXFLAGS+=" -DOVER_TIZEN_VERSION_11"
 %endif
 
+# Use this conditional when Tizen version is 10.1 or greater
+%if ( 0%{?tizen_version_major} == 10 && 0%{?tizen_version_minor} >= 1 ) || 0%{?tizen_version_major} >= 11
+CXXFLAGS+=" -DOVER_TIZEN_VERSION_10_1"
+%endif
+
 %if "%{vd_asan}" == "1" || "%{asan}" == "1"
 CFLAGS="$CFLAGS -fsanitize=address"
 CXXFLAGS="$CXXFLAGS -fsanitize=address"
@@ -457,6 +487,13 @@ make %{?jobs:-j%jobs}
 rm -rf %{buildroot}
 cd build/tizen
 %make_install
+
+%if %{with dali2_include_copy}
+# include/dali: copies of this package's dali3 headers beside those of
+# dali2-devel (see dali2_include_copy above)
+mkdir -p %{buildroot}%{_includedir}/dali
+cp -a %{buildroot}%{_includedir}/dali3/dali/. %{buildroot}%{_includedir}/dali
+%endif
 
 ##############################
 # Upgrade order:
@@ -522,9 +559,7 @@ end
 %license LICENSE.Unlicense
 %license LICENSE.Zlib
 %defattr(-,root,root,-)
-%{_libdir}/libdali3-adaptor.so
-%{_libdir}/libdali3-adaptor.so.3
-%{_libdir}/libdali3-adaptor.so.3.0.0
+%{_libdir}/libdali3-adaptor.so*
 
 # Internal so files
 # Separate graphics libraries exist only in the DYNAMIC configuration;
@@ -573,6 +608,7 @@ end
 %defattr(-,root,root,-)
 %{_includedir}/dali3/dali/devel-api/*
 %{_includedir}/dali3/dali/integration-api/adaptor-framework/*
+%{_includedir}/dali3/dali/integration-api/adaptors
 %{_includedir}/dali3/dali/integration-api/system/*
 %{_libdir}/pkgconfig/dali3-adaptor-integration.pc
 
@@ -614,9 +650,20 @@ end
 %defattr(-,root,root,-)
 %{_libdir}/libdali2-adaptor.so
 %{_libdir}/pkgconfig/dali2-adaptor.pc
+%if %{with dali2_include_copy}
+%{_includedir}/dali/dali.h
+%{_includedir}/dali/public-api/*
+%{_includedir}/dali/extension-api/*
+%{_includedir}/dali/doc/*
+%endif
 
 %files -n dali2-adaptor-integration-devel
 %defattr(-,root,root,-)
-%{_includedir}/dali3/dali/integration-api/adaptors
 %{_libdir}/pkgconfig/dali2-adaptor-integration.pc
+%if %{with dali2_include_copy}
+%{_includedir}/dali/devel-api/*
+%{_includedir}/dali/integration-api/adaptor-framework/*
+%{_includedir}/dali/integration-api/system/*
+%{_includedir}/dali/integration-api/adaptors
+%endif
 %endif

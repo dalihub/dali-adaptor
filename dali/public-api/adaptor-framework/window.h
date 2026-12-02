@@ -808,7 +808,7 @@ public:
    * @brief Sets window's maximum size.
    *
    * It is to set the maximized size when window is maximized.
-   * Although the size is set by this function, window's size can be increased beyond the limitation by SetSize().
+   * Although the size is set by this function, window's size can be increased beyond the limitation by SetPositionSize().
    *
    * After setting, if Maximize() is called, window is resized with the setting size and centered.
    *
@@ -844,7 +844,7 @@ public:
    * @brief Sets window's minimum size.
    *
    * It is to set the minimum size when window's size is decreased by the display server.
-   * Although the size is set by this function, window's size can be decreased below the limitation by SetSize().
+   * Although the size is set by this function, window's size can be decreased below the limitation by SetPositionSize().
    *
    * @SINCE_2_5.27
    * @param[in] size The minimum size.
@@ -903,24 +903,6 @@ public:
   /**
    * @brief Adds a callback that is called when the frame rendering is done by the graphics driver.
    *
-   * @SINCE_2_5.27
-   * @DEPRECATED_2_5.46 Use the Callback<void(int32_t)> overload instead.
-   * @param[in] callback The function to call.
-   * @param[in] frameId The ID to specify the frame. It will be passed when the callback is called.
-   *
-   * @note A callback of the following type may be used:
-   * @code
-   *   void MyFunction( int32_t frameId );
-   * @endcode
-   * This callback will be deleted once it is called.
-   *
-   * @note Ownership of the callback is passed onto this class.
-   */
-  void AddFrameRenderedCallback(CallbackBase* callback, int32_t frameId);
-
-  /**
-   * @brief Adds a callback that is called when the frame rendering is done by the graphics driver.
-   *
    * The callback is called once with the frame ID and destroyed afterwards.
    *
    * @SINCE_2_5.46
@@ -930,24 +912,6 @@ public:
    * @note An empty callback is ignored.
    */
   void AddFrameRenderedCallback(Callback<void(int32_t)> callback, int32_t frameId);
-
-  /**
-   * @brief Adds a callback that is called when the frame is displayed on the display.
-   *
-   * @SINCE_2_5.27
-   * @DEPRECATED_2_5.46 Use the Callback<void(int32_t)> overload instead.
-   * @param[in] callback The function to call.
-   * @param[in] frameId The ID to specify the frame. It will be passed when the callback is called.
-   *
-   * @note A callback of the following type may be used:
-   * @code
-   *   void MyFunction( int32_t frameId );
-   * @endcode
-   * This callback will be deleted once it is called.
-   *
-   * @note Ownership of the callback is passed onto this class.
-   */
-  void AddFramePresentedCallback(CallbackBase* callback, int32_t frameId);
 
   /**
    * @brief Adds a callback that is called when the frame is displayed on the display.
@@ -981,6 +945,20 @@ public:
    * @return The name of the screen.
    */
   Dali::String GetScreen() const;
+
+  /**
+   * @brief Retrieves the size of the screen the window is on.
+   *
+   * Windows on different screens can report different sizes. When the window
+   * system does not report a per-window screen, the size of the main screen is
+   * returned, which equals WindowSystem::GetMainScreenSize().
+   * The size is the physical size of the screen in pixels. It is not affected by
+   * window rotation or screen rotation.
+   *
+   * @SINCE_3_0.2
+   * @return The size of the screen in pixels, or a zero size if it cannot be retrieved
+   */
+  Int32Pair GetScreenSize() const;
 
   /**
    * @brief Feeds a touch event to the window.

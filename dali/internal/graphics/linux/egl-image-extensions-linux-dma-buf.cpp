@@ -96,19 +96,29 @@ void EglImageExtensionsLinuxDmaBuf::OnDisplayInitialized(EglImplementation& impl
   auto queryDeviceString  = reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC>(eglGetProcAddress("eglQueryDeviceStringEXT"));
   if(!queryDisplayAttrib || !queryDeviceString)
   {
+    DALI_LOG_ERROR("DRM render node lookup unavailable: eglQueryDisplayAttribEXT=%d, eglQueryDeviceStringEXT=%d\n",
+                   queryDisplayAttrib != nullptr,
+                   queryDeviceString != nullptr);
     return;
   }
 
   EGLAttrib device = 0;
   if(!queryDisplayAttrib(impl.GetDisplay(), EGL_DEVICE_EXT, &device))
   {
+    DALI_LOG_ERROR("eglQueryDisplayAttribEXT(EGL_DEVICE_EXT) failed. eglGetError[0x%x]\n", eglGetError());
     return;
   }
 
   const auto  eglDevice        = reinterpret_cast<EGLDeviceEXT>(device);
   const char* deviceExtensions = queryDeviceString(eglDevice, EGL_EXTENSIONS);
-  if(!deviceExtensions || !strstr(deviceExtensions, "EGL_EXT_device_drm_render_node"))
+  if(!deviceExtensions)
   {
+    DALI_LOG_ERROR("eglQueryDeviceStringEXT(EGL_EXTENSIONS) failed. eglGetError[0x%x]\n", eglGetError());
+    return;
+  }
+  if(!strstr(deviceExtensions, "EGL_EXT_device_drm_render_node"))
+  {
+    DALI_LOG_ERROR("EGL device does not advertise EGL_EXT_device_drm_render_node\n");
     return;
   }
 
@@ -116,6 +126,7 @@ void EglImageExtensionsLinuxDmaBuf::OnDisplayInitialized(EglImplementation& impl
   if(!path)
   {
     // No DRM device, which is the honest answer for a software renderer.
+    DALI_LOG_ERROR("eglQueryDeviceStringEXT(EGL_DRM_RENDER_NODE_FILE_EXT) returned no render node. eglGetError[0x%x]\n", eglGetError());
     return;
   }
 

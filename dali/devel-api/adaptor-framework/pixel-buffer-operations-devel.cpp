@@ -19,7 +19,7 @@
 #include <dali/devel-api/adaptor-framework/pixel-buffer-operations-devel.h>
 
 // INTERNAL INCLUDES
-#include <dali/internal/imaging/common/pixel-buffer-operations.h>
+#include <dali/internal/imaging/common/pixel-buffer-operations-impl.h>
 
 namespace DALI_NAMESPACE
 {
@@ -53,6 +53,16 @@ void MultiplyColorByAlpha(PixelBuffer pixelBuffer)
 bool Rotate(PixelBuffer pixelBuffer, Degree angle)
 {
   return Internal::Adaptor::PixelBufferOperations::Rotate(pixelBuffer, angle);
+}
+
+bool FlipVertical(PixelBuffer pixelBuffer)
+{
+  return Internal::Adaptor::PixelBufferOperations::FlipVertical(pixelBuffer);
+}
+
+bool FlipHorizontal(PixelBuffer pixelBuffer)
+{
+  return Internal::Adaptor::PixelBufferOperations::FlipHorizontal(pixelBuffer);
 }
 
 uint32_t GetBrightness(PixelBuffer pixelBuffer)

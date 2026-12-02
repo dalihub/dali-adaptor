@@ -18,6 +18,7 @@
 // Ecore is littered with C style cast
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wold-style-cast"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 
 // CLASS HEADER
 #include <dali/internal/window-system/tizen/ecore/window-base-ecore-wl2.h>
@@ -1338,7 +1339,7 @@ void WindowBaseEcoreWl2::OnMouseButtonDown(void* data, int type, void* event)
 
     EmitTouchEvent(point, touchEvent->timestamp);
 
-#ifndef OVER_TIZEN_VERSION_8
+#ifndef OVER_TIZEN_VERSION_9
     mMouseFrameEventSignal.Emit();
 #endif
   }
@@ -1374,7 +1375,7 @@ void WindowBaseEcoreWl2::OnMouseButtonUp(void* data, int type, void* event)
 
     EmitTouchEvent(point, touchEvent->timestamp);
 
-#ifndef OVER_TIZEN_VERSION_8
+#ifndef OVER_TIZEN_VERSION_9
     mMouseFrameEventSignal.Emit();
 #endif
   }
@@ -1409,7 +1410,7 @@ void WindowBaseEcoreWl2::OnMouseButtonMove(void* data, int type, void* event)
 
     EmitTouchEvent(point, touchEvent->timestamp);
 
-#ifndef OVER_TIZEN_VERSION_8
+#ifndef OVER_TIZEN_VERSION_9
     mMouseFrameEventSignal.Emit();
 #endif
   }
@@ -1472,7 +1473,7 @@ void WindowBaseEcoreWl2::OnMouseButtonCancel(void* data, int type, void* event)
 
     EmitTouchEvent(point, touchEvent->timestamp);
 
-#ifndef OVER_TIZEN_VERSION_8
+#ifndef OVER_TIZEN_VERSION_9
     mMouseFrameEventSignal.Emit();
 #endif
 
@@ -4342,6 +4343,29 @@ std::string WindowBaseEcoreWl2::GetScreen() const
 #endif
 
   return screenName;
+}
+
+void WindowBaseEcoreWl2::GetScreenSize(int32_t& width, int32_t& height) const
+{
+#ifdef OVER_TIZEN_VERSION_10_1
+  int       screenWidth  = 0;
+  int       screenHeight = 0;
+  Eina_Bool result;
+  {
+    DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "ecore_wl2_window_app_screen_size_get");
+    result = ecore_wl2_window_app_screen_size_get(mEcoreWindow, &screenWidth, &screenHeight);
+  }
+  if(result)
+  {
+    DALI_LOG_RELEASE_INFO("Screen size of window [%p]: %d x %d\n", mEcoreWindow, screenWidth, screenHeight);
+    width  = screenWidth;
+    height = screenHeight;
+    return;
+  }
+  DALI_LOG_ERROR("Failed to get the screen size of window [%p], use the main screen size\n", mEcoreWindow);
+#endif
+
+  WindowBase::GetScreenSize(width, height);
 }
 
 } // namespace Adaptor

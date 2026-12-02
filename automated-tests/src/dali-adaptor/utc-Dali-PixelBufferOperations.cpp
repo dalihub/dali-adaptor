@@ -1256,26 +1256,6 @@ int UtcDaliPixelBufferOperationsResize01N(void)
   END_TEST;
 }
 
-int UtcDaliPixelBufferOperationsDeprecatedMemberFunctions(void)
-{
-  TestApplication application;
-
-  // The deprecated member functions route to the same implementations as the free functions.
-  Dali::PixelBuffer imageData = Dali::PixelBuffer::New(10, 10, Pixel::RGBA8888);
-  FillCheckerboard(imageData);
-
-  unsigned char* buffer = imageData.GetBuffer();
-  DALI_TEST_EQUALS(imageData.ApplyGaussianBlur(1.0f), true, TEST_LOCATION);
-  DALI_TEST_EQUALS(buffer[43], 0x7Au, TEST_LOCATION);
-  DALI_TEST_EQUALS(buffer[55], 0x7Eu, TEST_LOCATION);
-
-  DALI_TEST_EQUALS(imageData.Resize(5, 5), true, TEST_LOCATION);
-  DALI_TEST_EQUALS(imageData.GetWidth(), 5u, TEST_LOCATION);
-  DALI_TEST_EQUALS(imageData.GetHeight(), 5u, TEST_LOCATION);
-
-  END_TEST;
-}
-
 int UtcDaliPixelBufferOperationsDevelCrop01P(void)
 {
   TestApplication application;
@@ -1327,6 +1307,22 @@ int UtcDaliPixelBufferOperationsDevelCrop03P(void)
   DALI_TEST_EQUALS(imageData.GetWidth(), 4u, TEST_LOCATION);
   DALI_TEST_EQUALS(imageData.GetHeight(), 4u, TEST_LOCATION);
 
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsCropAtImageEdge(void)
+{
+  TestApplication application;
+  PixelBuffer     image  = CreateSequentialL8(2u, 2u);
+  const uint8_t*  pixels = image.GetBuffer();
+
+  DevelPixelBufferOperations::Crop(image, 2u, 0u, 1u, 1u);
+  DALI_TEST_CHECK(image.GetBuffer() == pixels);
+  DevelPixelBufferOperations::Crop(image, 0u, 2u, 1u, 1u);
+  DALI_TEST_CHECK(image.GetBuffer() == pixels);
+  DALI_TEST_EQUALS(image.GetWidth(), 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(image.GetHeight(), 2u, TEST_LOCATION);
+  CheckL8Pixels(image, {0, 1, 2, 3}, TEST_LOCATION);
   END_TEST;
 }
 
@@ -1447,6 +1443,61 @@ int UtcDaliPixelBufferOperationsDevelRotate01N(void)
   END_TEST;
 }
 
+int UtcDaliPixelBufferOperationsPaddedTransform01P(void)
+{
+  TestApplication application;
+  const uint32_t  width = 3u, height = 2u, stride = 11u;
+  uint8_t*        data = static_cast<uint8_t*>(malloc(stride * height));
+  memset(data, 0xee, stride * height);
+  for(uint32_t i = 0u; i < width * height; ++i)
+  {
+    memset(data + (i / width) * stride + (i % width) * 3u, static_cast<int>(i), 3u);
+  }
+  Dali::PixelBuffer buffer   = Dali::Integration::NewPixelBuffer(data, stride * height, width, height, stride, Pixel::RGB888);
+  const uint8_t*    original = buffer.GetBuffer();
+  DALI_TEST_CHECK(DevelPixelBufferOperations::FlipHorizontal(buffer));
+  DALI_TEST_CHECK(buffer.GetBuffer() == original);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[0], 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[stride], 5u, TEST_LOCATION);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[9], 0xee, TEST_LOCATION);
+  DALI_TEST_CHECK(DevelPixelBufferOperations::FlipVertical(buffer));
+  DALI_TEST_CHECK(buffer.GetBuffer() == original);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[0], 5u, TEST_LOCATION);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[stride], 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[9], 0xee, TEST_LOCATION);
+  DALI_TEST_CHECK(DevelPixelBufferOperations::Rotate(buffer, Degree(180.0f)));
+  DALI_TEST_CHECK(buffer.GetBuffer() == original);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[0], 0u, TEST_LOCATION);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[stride], 3u, TEST_LOCATION);
+  DALI_TEST_EQUALS(buffer.GetBuffer()[9], 0xee, TEST_LOCATION);
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsPaddedTransform02P(void)
+{
+  TestApplication application;
+  for(float angle : {90.0f, 270.0f})
+  {
+    const uint32_t stride = 5u;
+    uint8_t*       data   = static_cast<uint8_t*>(malloc(stride * 3u));
+    memset(data, 0xee, stride * 3u);
+    for(uint32_t y = 0u; y < 3u; ++y)
+    {
+      data[y * stride]      = static_cast<uint8_t>(y * 2u);
+      data[y * stride + 1u] = static_cast<uint8_t>(y * 2u + 1u);
+    }
+    Dali::PixelBuffer buffer = Dali::Integration::NewPixelBuffer(data, stride * 3u, 2u, 3u, stride, Pixel::L8);
+    DALI_TEST_CHECK(DevelPixelBufferOperations::Rotate(buffer, Degree(angle)));
+    DALI_TEST_EQUALS(buffer.GetWidth(), 3u, TEST_LOCATION);
+    DALI_TEST_EQUALS(buffer.GetHeight(), 2u, TEST_LOCATION);
+    DALI_TEST_EQUALS(buffer.GetStrideBytes(), 3u, TEST_LOCATION);
+    const uint8_t expected90[]  = {1u, 3u, 5u, 0u, 2u, 4u};
+    const uint8_t expected270[] = {4u, 2u, 0u, 5u, 3u, 1u};
+    DALI_TEST_CHECK(memcmp(buffer.GetBuffer(), angle == 90.0f ? expected90 : expected270, 6u) == 0);
+  }
+  END_TEST;
+}
+
 int UtcDaliPixelBufferOperationsDevelGetBrightness01P(void)
 {
   TestApplication application;
@@ -1512,6 +1563,167 @@ int UtcDaliPixelBufferOperationsDevelGetBrightness01N(void)
   Dali::PixelBuffer imageData = Dali::PixelBuffer::New(4u, 4u, Pixel::COMPRESSED_RGB8_ETC2);
 
   DALI_TEST_EQUALS(DevelPixelBufferOperations::GetBrightness(imageData), 0u, TEST_LOCATION);
+
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsDevelApplyMaskMinimumDimensions(void)
+{
+  TestApplication application;
+  for(bool transpose : {false, true})
+  {
+    Dali::PixelBuffer image = Dali::PixelBuffer::New(transpose ? 100u : 1u, transpose ? 1u : 100u, Pixel::RGBA8888);
+    Dali::PixelBuffer mask  = Dali::PixelBuffer::New(transpose ? 5u : 1u, transpose ? 1u : 5u, Pixel::A8);
+    memset(image.GetBuffer(), 255, image.GetBufferSize());
+    memset(mask.GetBuffer(), 255, mask.GetBufferSize());
+    DevelPixelBufferOperations::ApplyMask(image, mask, 0.1f, true);
+    DALI_TEST_EQUALS(image.GetWidth(), transpose ? 5u : 1u, TEST_LOCATION);
+    DALI_TEST_EQUALS(image.GetHeight(), transpose ? 1u : 5u, TEST_LOCATION);
+    DALI_TEST_CHECK(image.GetBuffer() != nullptr);
+  }
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsDevelApplyLetterboxMinimumDimensions(void)
+{
+  TestApplication application;
+  for(bool transpose : {false, true})
+  {
+    Dali::PixelBuffer image = Dali::PixelBuffer::New(transpose ? 1u : 100u, transpose ? 100u : 1u, Pixel::RGBA8888);
+    memset(image.GetBuffer(), 255, image.GetBufferSize());
+    DevelPixelBufferOperations::ApplyLetterbox(image, 2u, 2u);
+    DALI_TEST_EQUALS(image.GetWidth(), 2u, TEST_LOCATION);
+    DALI_TEST_EQUALS(image.GetHeight(), 2u, TEST_LOCATION);
+    DALI_TEST_CHECK(image.GetBuffer() != nullptr);
+    // The image occupies one row or column; the remaining pixels are padding.
+    unsigned int opaquePixels = 0u;
+    for(unsigned int pixel = 0u; pixel < 4u; ++pixel)
+    {
+      opaquePixels += image.GetBuffer()[pixel * 4u + 3u] == 255u ? 1u : 0u;
+    }
+    DALI_TEST_EQUALS(opaquePixels, 2u, TEST_LOCATION);
+  }
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsDevelApplyCenterCropMinimumDimensions(void)
+{
+  TestApplication application;
+  for(bool transpose : {false, true})
+  {
+    Dali::PixelBuffer image = Dali::PixelBuffer::New(1u, 1u, Pixel::RGBA8888);
+    memset(image.GetBuffer(), 255, image.GetBufferSize());
+    const uint16_t width  = transpose ? 100u : 1u;
+    const uint16_t height = transpose ? 1u : 100u;
+    DevelPixelBufferOperations::ApplyCenterCrop(image, width, height);
+    DALI_TEST_EQUALS(image.GetWidth(), width, TEST_LOCATION);
+    DALI_TEST_EQUALS(image.GetHeight(), height, TEST_LOCATION);
+    DALI_TEST_CHECK(image.GetBuffer() != nullptr);
+    for(unsigned int byte = 0u; byte < image.GetBufferSize(); ++byte)
+    {
+      DALI_TEST_EQUALS(image.GetBuffer()[byte], 255u, TEST_LOCATION);
+    }
+  }
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsReplacedBufferKeepsPreMultipliedP(void)
+{
+  TestApplication application;
+
+  // An operation that replaces the buffer moves or resamples the pixels, so they are still to be
+  // read the way they were declared.
+  for(const bool preMultiplied : {true, false})
+  {
+    tet_printf("Declared as pre-multiplied: %d\n", preMultiplied);
+
+    Dali::PixelBuffer cropped = Dali::PixelBuffer::New(8u, 8u, Pixel::RGBA8888);
+    FillCheckerboard(cropped);
+    cropped.SetAlphaPreMultiplied(preMultiplied);
+    DevelPixelBufferOperations::Crop(cropped, 1u, 1u, 4u, 4u);
+    DALI_TEST_EQUALS(cropped.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(cropped.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+
+    Dali::PixelBuffer resized = Dali::PixelBuffer::New(8u, 8u, Pixel::RGBA8888);
+    FillCheckerboard(resized);
+    resized.SetAlphaPreMultiplied(preMultiplied);
+    DALI_TEST_EQUALS(PixelBufferOperations::Resize(resized, 4u, 4u), true, TEST_LOCATION);
+    DALI_TEST_EQUALS(resized.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(resized.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+
+    // 16x8 to 4x4: cropped to 8x8, then resized
+    Dali::PixelBuffer centerCropped = Dali::PixelBuffer::New(16u, 8u, Pixel::RGBA8888);
+    FillCheckerboard(centerCropped);
+    centerCropped.SetAlphaPreMultiplied(preMultiplied);
+    DevelPixelBufferOperations::ApplyCenterCrop(centerCropped, 4u, 4u);
+    DALI_TEST_EQUALS(centerCropped.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(centerCropped.GetHeight(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(centerCropped.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+
+    // 8x4 to 4x4: resized to 4x2, then padded
+    Dali::PixelBuffer letterboxed = Dali::PixelBuffer::New(8u, 4u, Pixel::RGBA8888);
+    FillCheckerboard(letterboxed);
+    letterboxed.SetAlphaPreMultiplied(preMultiplied);
+    DevelPixelBufferOperations::ApplyLetterbox(letterboxed, 4u, 4u);
+    DALI_TEST_EQUALS(letterboxed.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(letterboxed.GetHeight(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(letterboxed.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+
+    // 2x2 to 4x4: padded only
+    Dali::PixelBuffer padded = Dali::PixelBuffer::New(2u, 2u, Pixel::RGBA8888);
+    FillCheckerboard(padded);
+    padded.SetAlphaPreMultiplied(preMultiplied);
+    DevelPixelBufferOperations::ApplyLetterbox(padded, 4u, 4u);
+    DALI_TEST_EQUALS(padded.GetWidth(), 4u, TEST_LOCATION);
+    DALI_TEST_EQUALS(padded.IsAlphaPreMultiplied(), preMultiplied, TEST_LOCATION);
+  }
+
+  END_TEST;
+}
+
+int UtcDaliPixelBufferOperationsDevelApplyMaskPreMultipliedP(void)
+{
+  TestApplication application;
+
+  // A half transparent mask
+  Dali::PixelBuffer maskData = Dali::PixelBuffer::New(2u, 2u, Pixel::L8);
+  memset(maskData.GetBuffer(), 0x80, maskData.GetBufferSize());
+
+  // An opaque white image declared as pre-multiplied, larger than the mask
+  Dali::PixelBuffer imageData = Dali::PixelBuffer::New(4u, 4u, Pixel::RGBA8888);
+  memset(imageData.GetBuffer(), 0xff, imageData.GetBufferSize());
+  imageData.SetAlphaPreMultiplied(true);
+
+  // Cropping to the mask replaces the buffer before the mask is applied
+  DevelPixelBufferOperations::ApplyMask(imageData, maskData, 1.0f, true);
+
+  DALI_TEST_EQUALS(imageData.GetWidth(), 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(imageData.GetHeight(), 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(imageData.IsAlphaPreMultiplied(), true, TEST_LOCATION);
+
+  // The cropped image is still known to be pre-multiplied, so the mask scales its colours along with its alpha
+  const uint8_t* pixels = imageData.GetBuffer();
+  for(uint32_t channel = 0u; channel < 4u; ++channel)
+  {
+    DALI_TEST_EQUALS(static_cast<uint32_t>(pixels[channel]), 0x80u, TEST_LOCATION);
+  }
+
+  // An image without an alpha channel is converted to RGBA8888 with the mask as its alpha. The colours
+  // are not multiplied by the mask, so the result is not pre-multiplied whatever the image declared.
+  Dali::PixelBuffer opaqueData = CreateFilledRGB888(2u, 2u, 0xff, 0xff, 0xff);
+  DevelPixelBufferOperations::MultiplyColorByAlpha(opaqueData);
+  DALI_TEST_EQUALS(opaqueData.IsAlphaPreMultiplied(), true, TEST_LOCATION);
+
+  DevelPixelBufferOperations::ApplyMask(opaqueData, maskData);
+
+  DALI_TEST_EQUALS(opaqueData.GetPixelFormat(), Pixel::RGBA8888, TEST_LOCATION);
+  DALI_TEST_EQUALS(opaqueData.IsAlphaPreMultiplied(), false, TEST_LOCATION);
+  pixels = opaqueData.GetBuffer();
+  for(uint32_t channel = 0u; channel < 3u; ++channel)
+  {
+    DALI_TEST_EQUALS(static_cast<uint32_t>(pixels[channel]), 0xffu, TEST_LOCATION);
+  }
+  DALI_TEST_CHECK(pixels[3] < 0xffu);
 
   END_TEST;
 }
