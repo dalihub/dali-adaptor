@@ -102,6 +102,25 @@ public:
   virtual ErrorType GetType() const = 0;
 };
 
+/**
+ * @brief Optional cancellation information for a page-load error.
+ *
+ * Backends can implement this alongside WebEngineLoadError. Consumers can
+ * discover it with dynamic_cast while handling the error callback. Older
+ * backends can continue to provide only WebEngineLoadError.
+ */
+class WebEngineLoadErrorCancellation
+{
+public:
+  virtual ~WebEngineLoadErrorCancellation() = default;
+
+  /**
+   * @brief Returns the backend's cancellation flag independently of the error code.
+   * @return True if the backend reported cancellation
+   */
+  virtual bool IsCancellation() const = 0;
+};
+
 } //namespace DALI_NAMESPACE
 
 #endif // DALI_WEB_ENGINE_LOAD_ERROR_H
