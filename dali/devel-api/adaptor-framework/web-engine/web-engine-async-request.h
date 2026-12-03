@@ -46,9 +46,9 @@ public:
   virtual bool SetResponseStatus(int32_t code, const std::string& text) = 0;
   virtual bool AddResponseHeader(const std::string& name, const std::string& value) = 0;
   virtual bool AddResponseHeaders(const Property::Map& headers) = 0;
-  virtual bool SetResponse(const std::string& headers, const uint8_t* body, size_t length) = 0;
-  virtual bool SetResponseBody(const uint8_t* body, size_t length) = 0;
-  virtual bool WriteResponseChunk(const uint8_t* body, size_t length) = 0;
+  virtual bool SetResponse(const std::string& headers, const uint8_t* body, uint32_t length) = 0;
+  virtual bool SetResponseBody(const uint8_t* body, uint32_t length) = 0;
+  virtual bool WriteResponseChunk(const uint8_t* body, uint32_t length) = 0;
 };
 using WebEngineAsyncRequestPtr = std::shared_ptr<WebEngineAsyncRequest>;
 
