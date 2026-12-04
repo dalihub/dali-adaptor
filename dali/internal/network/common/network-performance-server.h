@@ -24,7 +24,7 @@
 #include <pthread.h>
 
 // INTERNAL INCLUDES
-#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
+#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 #include <dali/internal/adaptor/common/adaptor-internal-services.h>
 #include <dali/internal/network/common/network-performance-client.h>
 #include <dali/internal/system/common/environment-options.h>
@@ -159,9 +159,9 @@ private:
   NetworkPerformanceServer(const NetworkPerformanceServer&);            ///< undefined copy constructor
   NetworkPerformanceServer& operator=(const NetworkPerformanceServer&); ///< undefined assignment operator
 
-  SocketFactoryInterface&              mSocketFactory;  ///< used to create sockets
-  std::unique_ptr<EventThreadCallback> mTrigger;        ///< For waking up main thread
-  CallbackBase*                        mClientCallback; ///< Wrong thread callback!
+  SocketFactoryInterface&                               mSocketFactory;  ///< used to create sockets
+  std::unique_ptr<Dali::Extension::EventThreadCallback> mTrigger;        ///< For waking up main thread
+  CallbackBase*                                         mClientCallback; ///< Wrong thread callback!
 
   const EnvironmentOptions&               mLogOptions;           ///< log options
   Dali::Vector<NetworkPerformanceClient*> mClients;              ///< list of connected clients
