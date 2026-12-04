@@ -494,6 +494,7 @@ public:
    * @param[in] port port number
    *
    * @return the port number
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserContext::StartInspectorServer().
    */
   virtual uint32_t StartInspectorServer(uint32_t port) = 0;
 
@@ -501,6 +502,7 @@ public:
    * @brief Stop the inspector server
    *
    * @return true if succeeded, false otherwise
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserContext::StopInspectorServer().
    */
   virtual bool StopInspectorServer() = 0;
 
@@ -802,6 +804,7 @@ public:
   /**
    * @brief Request to activate/deactivate the accessibility usage set by web app.
    * @param[in] activated Activate accessibility or not.
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserView::SetAtkUsageAllowed().
    */
   virtual void ActivateAccessibility(bool activated) = 0;
 

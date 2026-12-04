@@ -35,6 +35,7 @@
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/environment-variable.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-back-forward-list.h>
+#include <dali/devel-api/adaptor-framework/web-engine/web-engine-browser-controls.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-certificate.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-console-message.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-context-menu.h>
@@ -160,6 +161,18 @@ public:
   explicit operator bool() const
   {
     return mLoadSucceeded;
+  }
+
+  const Dali::WebEngineBrowserRuntimeApi* GetBrowserRuntimeApi() const
+  {
+    using GetApi = const Dali::WebEngineBrowserRuntimeApi* (*)(uint32_t);
+    auto getApi = mHandle ? reinterpret_cast<GetApi>(dlsym(mHandle, "GetWebEngineBrowserRuntimeApi")) : nullptr;
+    const auto* api = getApi ? getApi(1) : nullptr;
+    if(!api || !api->isReady || !api->waitForReady || !api->setWebSdiEnabled)
+    {
+      return nullptr;
+    }
+    return api;
   }
 
   const Dali::WebEngineProfileApi* GetProfileApi()
@@ -1272,6 +1285,41 @@ bool WebEngineRuntime::HasInitializationStarted()
 {
   std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
   return initializationStarted;
+}
+
+bool WebEngineRuntime::IsReady()
+{
+  std::shared_ptr<WebEnginePluginObject> library;
+  {
+    std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+    library = WebEnginePluginObject::GetSharedInstance(webEnginePluginType);
+  }
+  const auto* api = library->GetBrowserRuntimeApi();
+  return api && api->isReady();
+}
+
+bool WebEngineRuntime::WaitForReady(uint32_t timeoutMs)
+{
+  std::shared_ptr<WebEnginePluginObject> library;
+  {
+    std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+    library = WebEnginePluginObject::GetSharedInstance(webEnginePluginType);
+  }
+  // Wait outside the runtime lock so other runtime calls are not blocked.
+  const auto* api = library->GetBrowserRuntimeApi();
+  return api && api->waitForReady(timeoutMs);
+}
+
+void WebEngineRuntime::SetWebSdiEnabled(bool enabled)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(initializationSucceeded)
+  {
+    if(const auto* api = WebEnginePluginObject::GetInstance().GetBrowserRuntimeApi())
+    {
+      api->setWebSdiEnabled(enabled);
+    }
+  }
 }
 
 WebEngineArgumentsResult WebEngineRuntime::SetArguments(uint32_t argc, char** argv)
