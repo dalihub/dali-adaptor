@@ -206,8 +206,8 @@ void CombinedUpdateRenderController::Initialize()
   // Create Update/Render Thread
   ConditionalWait::ScopedLock lock(mGraphicsInitializeWait);
   mGraphicsInitialized = false;
-  mUpdateRenderThread = new pthread_t();
-  int error           = pthread_create(mUpdateRenderThread, nullptr, InternalUpdateRenderThreadEntryFunc, this);
+  mUpdateRenderThread  = new pthread_t();
+  int error            = pthread_create(mUpdateRenderThread, nullptr, InternalUpdateRenderThreadEntryFunc, this);
   DALI_ASSERT_ALWAYS(!error && "Return code from pthread_create() when creating UpdateRenderThread");
 
   // The Update/Render thread will now run and initialise the graphics interface etc. and will then wait for Start to be called
@@ -1063,12 +1063,17 @@ void CombinedUpdateRenderController::UpdateRenderThread()
     TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER");
     // Process pending releases even when scene rendering was skipped.
     // Upload-only cycles do not request additional release processing.
-    if(postRenderRequired || (!uploadOnly && graphics.NeedsResourceReleaseProcessing()))
+    const bool releaseProcessingRequested = !uploadOnly && graphics.NeedsResourceReleaseProcessing();
+    if(postRenderRequired || releaseProcessingRequested)
     {
+      TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER_GRAPHICS");
       graphics.PostRender();
+      TIME_CHECKER_UPDATE_RENDER_END(postRenderRequired ? (releaseProcessingRequested ? "DALI_POST_RENDER_GRAPHICS(render, release pending)" : "DALI_POST_RENDER_GRAPHICS(render)") : "DALI_POST_RENDER_GRAPHICS(release pending only)");
     }
 
+    TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER_CORE");
     mCore.PostRender();
+    TIME_CHECKER_UPDATE_RENDER_END("DALI_POST_RENDER_CORE");
     TIME_CHECKER_UPDATE_RENDER_END("DALI_POST_RENDER");
     TRACE_UPDATE_RENDER_END("DALI_POST_RENDER");
 
