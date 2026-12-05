@@ -27,6 +27,7 @@
 
 // INTERNAL INCLUDES
 #include <dali/internal/drag-and-drop/common/drag-and-drop-impl.h>
+#include <dali/internal/window-system/tizen/tcore/window-system-tcore-wl.h>
 
 namespace DALI_NAMESPACE
 {
@@ -59,7 +60,8 @@ struct DropWindowTarget
  * DragAndDrop Implementation (tizen_core_wl)
  */
 class DragAndDropTcoreWl : public Dali::Internal::Adaptor::DragAndDrop,
-                           public Dali::ConnectionTracker
+                           public Dali::ConnectionTracker,
+                           public WindowSystem::TcoreDisplayObserver
 {
 public:
   /**
@@ -102,6 +104,11 @@ public:
   void CallSourceEvent(Dali::DragAndDrop::SourceEventType type);
   void ResetDropTargets();
 
+  /**
+   * @copydoc WindowSystem::TcoreDisplayObserver::OnTcoreDisplayDestroy()
+   */
+  void OnTcoreDisplayDestroy() override;
+
 protected:
   DragAndDropTcoreWl();
   ~DragAndDropTcoreWl() override;
@@ -109,6 +116,7 @@ protected:
 private:
   void    DropTargetSceneOn(Dali::Actor target);
   Vector2 RecalculatePositionByOrientation(int x, int y, Dali::Window window);
+  void    RemoveListeners();
 
   DragAndDropTcoreWl(const DragAndDropTcoreWl&)            = delete;
   DragAndDropTcoreWl& operator=(const DragAndDropTcoreWl&) = delete;

@@ -28,6 +28,7 @@
 
 // INTERNAL INCLUDES
 #include <dali/internal/window-system/common/window-base.h>
+#include <dali/internal/window-system/tizen/tcore/window-system-tcore-wl.h>
 
 namespace DALI_NAMESPACE
 {
@@ -41,7 +42,8 @@ class WindowRenderSurfaceTcoreWl;
 /**
  * WindowBaseTcoreWl class provides an WindowBase Tizen-Core-Wayland implementation.
  */
-class WindowBaseTcoreWl : public WindowBase
+class WindowBaseTcoreWl : public WindowBase,
+                          public WindowSystem::TcoreDisplayObserver
 {
 public:
   /**
@@ -804,9 +806,17 @@ private:
   void Finalize();
 
   /**
-   * @brief Drop the reference on the shared display taken by this window, if any, and clear mTcoreDisplay.
+   * @brief Removes the event listeners, releases every native object of this window and forgets the display.
+   *
+   * Called by Finalize(), and by OnTcoreDisplayDestroy() when the window is still alive at
+   * WindowSystem::Shutdown(). Safe to call more than once and on a partially initialized object.
    */
-  void ReleaseOwnedDisplay();
+  void ReleaseNativeResources();
+
+  /**
+   * @copydoc WindowSystem::TcoreDisplayObserver::OnTcoreDisplayDestroy()
+   */
+  void OnTcoreDisplayDestroy() override;
 
   /**
    * @brief Return the window's position and size to recalulate with the default system coordinates.
@@ -923,7 +933,6 @@ private:
 
   bool mVisible : 1;
   bool mOwnSurface;
-  bool mOwnDisplay; ///< True if mTcoreDisplay holds a reference taken through TcoreWlAcquireDisplay()
   bool mIsFrontBufferRendering;
   bool mIsIMEWindowInitialized;
   bool mIsBottom;
