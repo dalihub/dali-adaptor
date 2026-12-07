@@ -66,12 +66,7 @@ int32_t GetTbmSurfaceQueueSize()
 NativeImageQueueTizenVulkan* NativeImageQueueTizenVulkan::New(uint32_t queueCount, uint32_t width, uint32_t height, Dali::NativeImageQueue::ColorFormat colorFormat, Any nativeImageQueue)
 {
   NativeImageQueueTizenVulkan* image = new NativeImageQueueTizenVulkan(queueCount, width, height, nativeImageQueue);
-  DALI_ASSERT_DEBUG(image && "NativeImageQueueTizenVulkan allocation failed.");
-
-  if(image)
-  {
-    image->Initialize(colorFormat);
-  }
+  image->Initialize(colorFormat);
 
   return image;
 }

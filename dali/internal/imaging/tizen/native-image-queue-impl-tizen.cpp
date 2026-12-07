@@ -76,12 +76,7 @@ int32_t GetTbmSurfaceQueueSize()
 NativeImageQueueTizen* NativeImageQueueTizen::New(uint32_t queueCount, uint32_t width, uint32_t height, Dali::NativeImageQueue::ColorFormat colorFormat, Any nativeImageQueue)
 {
   NativeImageQueueTizen* image = new NativeImageQueueTizen(queueCount, width, height, nativeImageQueue);
-  DALI_ASSERT_DEBUG(image && "NativeImageQueueTizen allocation failed.");
-
-  if(image)
-  {
-    image->Initialize(colorFormat);
-  }
+  image->Initialize(colorFormat);
 
   return image;
 }
