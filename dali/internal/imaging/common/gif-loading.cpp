@@ -30,9 +30,11 @@
 #include <cstring>
 #include <memory>
 
+#include <dali/devel-api/adaptor-framework/image-loading-devel.h>
 #include <dali/devel-api/threading/mutex.h>
 #include <dali/integration-api/debug.h>
 #include <dali/internal/imaging/common/file-download.h>
+#include <dali/internal/imaging/common/image-loader.h>
 #include <dali/internal/system/common/file-reader.h>
 #include <dali/internal/system/common/system-error-print.h>
 #include <dali/public-api/images/pixel-data.h>
@@ -287,6 +289,14 @@ struct GifAccessor : public GifAccessorBase
 
 bool LoaderInfo::FileData::LoadFile()
 {
+  // Release the data of the previous failed loading.
+  if(globalMap)
+  {
+    free(globalMap);
+    globalMap = nullptr;
+  }
+  length = 0;
+
   bool success = false;
   if(isLocalResource)
   {
@@ -1604,8 +1614,34 @@ public:
     if(!mLoadSucceeded)
     {
       DALI_LOG_ERROR("ReadHeader is failed [%s]\n", mUrl.c_str());
+      mLoadSucceeded = PrepareGeneralImageLoading();
     }
     return mLoadSucceeded;
+  }
+
+  /// Prepares to load the file with the general image loaders if it is not a GIF. Mutex mMutex is locked
+  bool PrepareGeneralImageLoading()
+  {
+    LoaderInfo::FileData& fileData = loaderInfo.fileData;
+    if(fileData.globalMap == nullptr || fileData.length <= 0 ||
+       (fileData.length >= GIF_VERSION_POS && memcmp(fileData.globalMap, GIF_STAMP, GIF_VERSION_POS) == 0))
+    {
+      return false;
+    }
+
+    const ImageDimensions imageSize = TizenPlatform::ImageLoader::GetClosestImageSize(fileData.globalMap, static_cast<size_t>(fileData.length), ImageDimensions(), SamplingMode::BOX_THEN_LINEAR, true);
+    if(imageSize.GetWidth() == 0u || imageSize.GetHeight() == 0u)
+    {
+      return false;
+    }
+
+    DALI_LOG_RELEASE_INFO("Not a GIF file, load with the general image loaders [%s]\n", mUrl.c_str());
+
+    imageProperties.w              = imageSize.GetWidth();
+    imageProperties.h              = imageSize.GetHeight();
+    loaderInfo.animated.frameCount = 1;
+    mUseGeneralImageLoader         = true;
+    return true;
   }
 
   // Moveable but not copyable
@@ -1618,6 +1654,7 @@ public:
   LoaderInfo      loaderInfo;
   ImageProperties imageProperties;
   bool            mLoadSucceeded;
+  bool            mUseGeneralImageLoader{false}; ///< True if the file is not a GIF and decoded by the general image loaders.
   Mutex           mMutex;
 };
 
@@ -1650,6 +1687,12 @@ Dali::PixelBuffer GifLoading::LoadFrame(uint32_t frameIndex, ImageDimensions des
   }
 
   Mutex::ScopedLock lock(mImpl->mMutex);
+  if(DALI_UNLIKELY(mImpl->mUseGeneralImageLoader))
+  {
+    LoaderInfo::FileData& fileData = mImpl->loaderInfo.fileData;
+    return Dali::LoadImageFromBuffer(fileData.globalMap, static_cast<size_t>(fileData.length), desiredSize);
+  }
+
   pixelBuffer = Dali::PixelBuffer::New(mImpl->imageProperties.w, mImpl->imageProperties.h, Dali::Pixel::RGBA8888);
 
   mImpl->loaderInfo.animated.currentFrame = 1 + (frameIndex % mImpl->loaderInfo.animated.frameCount);
@@ -1688,7 +1731,7 @@ uint32_t GifLoading::GetFrameInterval(uint32_t frameIndex) const
   }
 
   uint32_t interval = 0u;
-  if(DALI_LIKELY(mImpl->mLoadSucceeded))
+  if(DALI_LIKELY(mImpl->mLoadSucceeded && !mImpl->mUseGeneralImageLoader))
   {
     interval = mImpl->loaderInfo.animated.frames[frameIndex].info.delay * 10;
   }

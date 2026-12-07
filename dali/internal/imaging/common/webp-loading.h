@@ -43,6 +43,7 @@ namespace Adaptor
  * Note, once the WEBP has loaded, the undecoded data will reside in memory until this object
  * is released. (This is to speed up frame loads, which would otherwise have to re-acquire the
  * data from disk)
+ * If the file of the url is not a WEBP, it is loaded as a single non-animated image by the general image loaders.
  */
 class WebPLoading : public Internal::Adaptor::AnimatedImageLoading
 {

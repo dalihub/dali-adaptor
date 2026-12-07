@@ -31,8 +31,10 @@
 #include <dali/integration-api/debug.h>
 #include <dali/public-api/images/pixel-data.h>
 
+#include <dali/devel-api/adaptor-framework/image-loading-devel.h>
 #include <dali/devel-api/threading/mutex.h>
 #include <dali/internal/imaging/common/file-download.h>
+#include <dali/internal/imaging/common/image-loader.h>
 #include <dali/internal/system/common/file-reader.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -63,6 +65,11 @@ static constexpr int32_t INITIAL_INDEX               = -1;
 static constexpr size_t  MAXIMUM_DOWNLOAD_IMAGE_SIZE = 50 * 1024 * 1024;
 static constexpr int32_t WEBP_LOSSY                  = 1;
 static constexpr int32_t WEBP_LOSSLESS               = 2;
+
+static constexpr char     WEBP_RIFF_SIGNATURE[]        = {'R', 'I', 'F', 'F'};
+static constexpr char     WEBP_FORMAT_SIGNATURE[]      = {'W', 'E', 'B', 'P'};
+static constexpr uint32_t WEBP_FORMAT_SIGNATURE_OFFSET = 8u; ///< After "RIFF" and the file size
+static constexpr uint32_t WEBP_SIGNATURE_LENGTH        = WEBP_FORMAT_SIGNATURE_OFFSET + sizeof(WEBP_FORMAT_SIGNATURE);
 
 } // namespace
 
@@ -107,15 +114,34 @@ public:
     }
 
 #ifndef DALI_WEBP_AVAILABLE
-    // If the system doesn't support webp, loading will be failed.
-    mFrameCount    = 0u;
-    mLoadSucceeded = false;
+    // If the system doesn't support webp, only a url of which content is not a WebP can be loaded, with the general image loaders.
+    if(mFile != nullptr || !ReadWebPInformation() || IsWebPData() || !PrepareGeneralImageLoading())
+    {
+      ReleaseResource();
+      mFrameCount = 0u;
+      return false;
+    }
+    mLoadSucceeded = true;
     return mLoadSucceeded;
 #endif
 
     // mFrameCount will be 1 if the input image is non-animated image or animated image with single frame.
     if(DALI_LIKELY(ReadWebPInformation()))
     {
+      // Only for a url. A file pointer comes from the general image loaders, which the fallback would call recursively.
+      if(DALI_UNLIKELY(mFile == nullptr && !IsWebPData()))
+      {
+        DALI_LOG_ERROR("Not a WebP file [%s]\n", mUrl.c_str());
+        if(!PrepareGeneralImageLoading())
+        {
+          ReleaseResource();
+          mFrameCount = 0u;
+          return false;
+        }
+        mLoadSucceeded = true;
+        return mLoadSucceeded;
+      }
+
 #ifdef DALI_WEBP_AVAILABLE
       WebPDataInit(&mWebPData);
       mWebPData.size  = mBufferSize;
@@ -272,9 +298,37 @@ public:
     return false;
   }
 
+  /// Worker thread and Event thread called. Mutex mMutex is locked
+  bool IsWebPData() const
+  {
+    return mBuffer != nullptr && mBufferSize >= WEBP_SIGNATURE_LENGTH &&
+           memcmp(mBuffer, WEBP_RIFF_SIGNATURE, sizeof(WEBP_RIFF_SIGNATURE)) == 0 &&
+           memcmp(mBuffer + WEBP_FORMAT_SIGNATURE_OFFSET, WEBP_FORMAT_SIGNATURE, sizeof(WEBP_FORMAT_SIGNATURE)) == 0;
+  }
+
+  /// Prepares to load the file with the general image loaders. Worker thread and Event thread called. Mutex mMutex is locked
+  bool PrepareGeneralImageLoading()
+  {
+    const ImageDimensions imageSize = TizenPlatform::ImageLoader::GetClosestImageSize(mBuffer, mBufferSize, ImageDimensions(), SamplingMode::BOX_THEN_LINEAR, true);
+    if(imageSize.GetWidth() == 0u || imageSize.GetHeight() == 0u)
+    {
+      return false;
+    }
+
+    DALI_LOG_RELEASE_INFO("Not a WebP file, load with the general image loaders [%s]\n", mUrl.c_str());
+
+    mImageSize             = imageSize;
+    mFrameCount            = 1u;
+    mIsAnimatedImage       = false;
+    mUseGeneralImageLoader = true;
+    return true;
+  }
+
   /// Worker thread called, and Event thread called when destruction. Mutex mMutex is locked
   void ReleaseResource()
   {
+    mUseGeneralImageLoader = false;
+
 #ifdef DALI_WEBP_AVAILABLE
     mWebPData.bytes = nullptr;
     WebPDataInit(&mWebPData);
@@ -326,6 +380,7 @@ public:
   bool            mLoadSucceeded; ///< Should be changed under mMutex
   bool            mIsAnimatedImage;
   bool            mIsLocalResource;
+  bool            mUseGeneralImageLoader{false}; ///< True if the file is not a WebP and decoded by the general image loaders. Should be changed under mMutex
 
 #ifdef DALI_WEBP_AVAILABLE
   WebPData mWebPData{};
@@ -391,6 +446,15 @@ Dali::PixelBuffer WebPLoading::LoadFrame(uint32_t frameIndex, ImageDimensions de
         mImpl->ReleaseResource();
         return pixelBuffer;
       }
+    }
+
+    if(DALI_UNLIKELY(mImpl->mUseGeneralImageLoader))
+    {
+      pixelBuffer = Dali::LoadImageFromBuffer(mImpl->mBuffer, mImpl->mBufferSize, desiredSize);
+
+      // The single frame resource should be released after loading.
+      mImpl->ReleaseResource();
+      return pixelBuffer;
     }
   }
 
@@ -507,6 +571,12 @@ bool WebPLoading::LoadFramePlanes(uint32_t frameIndex, std::vector<Dali::PixelBu
         mImpl->ReleaseResource();
         return false;
       }
+    }
+
+    if(DALI_UNLIKELY(mImpl->mUseGeneralImageLoader))
+    {
+      // Keep the resource for LoadFrame().
+      return false;
     }
   }
 
