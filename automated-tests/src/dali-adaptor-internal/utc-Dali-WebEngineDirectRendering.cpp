@@ -17,9 +17,9 @@
 
 #include <dali-test-suite-utils.h>
 #include <dali/devel-api/adaptor-framework/application.h>
+#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-direct-rendering-connection.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-direct-rendering-session.h>
-#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 #include <dali/internal/adaptor/common/lifecycle-controller-impl.h>
 #include <atomic>
 #include <memory>

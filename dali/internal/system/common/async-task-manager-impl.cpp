@@ -186,7 +186,7 @@ void AsyncTaskThread::Run()
 
 struct AsyncTaskManager::TasksCompletedImpl
 {
-  TasksCompletedImpl(Dali::Extension::EventThreadCallback* trigger)
+  TasksCompletedImpl(EventThreadCallback* trigger)
   : mTrigger(trigger),
     mEmitCompletedTaskTriggered(false)
   {
@@ -513,7 +513,7 @@ private:
   };
 
 private:
-  Dali::Extension::EventThreadCallback* mTrigger; ///< EventThread callback trigger. (Not owned.)
+  EventThreadCallback* mTrigger; ///< EventThread callback trigger. (Not owned.)
 
   Dali::AsyncTaskManager::TasksCompletedId mTasksCompletedCount{0u};
 
@@ -656,7 +656,7 @@ AsyncTaskManager::AsyncTaskManager()
 { return TaskHelper(*this); }),
   mAvaliableLowPriorityTaskCounts(static_cast<uint32_t>(GetNumberOfLowPriorityThreads(DEFAULT_NUMBER_OF_LOW_PRIORITY_THREADS, mTasks.GetElementCount()))),
   mWaitingHighProirityTaskCounts(0u),
-  mTrigger(new Dali::Extension::EventThreadCallback(Dali::Callback<void()>::New(this, &AsyncTaskManager::TasksCompleted))),
+  mTrigger(new EventThreadCallback(MakeCallback(this, &AsyncTaskManager::TasksCompleted))),
   mTasksCompletedImpl(new TasksCompletedImpl(mTrigger.get())),
   mCacheImpl(new CacheImpl(*this)),
   mProcessorRegistered(false)

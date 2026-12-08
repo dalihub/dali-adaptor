@@ -79,7 +79,7 @@ Dali::Devel::TextureUploadManager TextureUploadManager::Get()
 
 TextureUploadManager::TextureUploadManager()
 : mGraphicsController{nullptr},
-  mRenderTrigger(new Dali::Extension::EventThreadCallback(Dali::Callback<void()>::New(this, &TextureUploadManager::RequestUpdateOnce)))
+  mRenderTrigger(new EventThreadCallback(MakeCallback(this, &TextureUploadManager::RequestUpdateOnce)))
 {
   DALI_LOG_DEBUG_INFO("TextureUploadManager Trigger Id(%d)\n", mRenderTrigger->GetId());
 }

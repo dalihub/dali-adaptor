@@ -50,7 +50,7 @@ void SetDeferredResourceDestruction(NativeImage& image, ResourceDestructionCallb
   Dali::Internal::Adaptor::NativeImage::GetImplementation(image).SetDeferredResourceDestruction(std::move(resultCallback));
 }
 
-void SetResourceDestructionCallback(NativeImage& image, Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
+void SetResourceDestructionCallback(NativeImage& image, EventThreadCallback* callback, bool ownedCallback)
 {
   Dali::Internal::Adaptor::NativeImage::GetImplementation(image).SetResourceDestructionCallback(callback, ownedCallback);
   Dali::Internal::Adaptor::NativeImage::GetImplementation(image).ClearResourceDestructionResultCallback();

@@ -219,7 +219,7 @@ bool NativeImageCocoa::ReleaseBuffer(const Rect<uint32_t>& updatedArea)
   return false;
 }
 
-void NativeImageCocoa::SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
+void NativeImageCocoa::SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback)
 {
   if(mOwnResourceDestructionCallback)
   {

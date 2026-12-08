@@ -421,7 +421,7 @@ bool NativeImageAndroid::ReleaseBuffer(const Rect<uint32_t>& updatedArea)
   return false;
 }
 
-void NativeImageAndroid::SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
+void NativeImageAndroid::SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback)
 {
   if(mOwnResourceDestructionCallback)
   {

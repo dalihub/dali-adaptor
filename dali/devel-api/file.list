@@ -18,6 +18,7 @@ SET( devel_api_src_files
   ${adaptor_devel_api_dir}/adaptor-framework/capture-devel.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/environment-variable.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/event-feeder.cpp
+  ${adaptor_devel_api_dir}/adaptor-framework/event-thread-callback.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/feedback-player.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/file-loader.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/file-stream.cpp
@@ -62,12 +63,12 @@ SET( devel_api_adaptor_framework_header_files
   ${adaptor_devel_api_dir}/adaptor-framework/animated-image-loading.h
   ${adaptor_devel_api_dir}/adaptor-framework/application.h
   ${adaptor_devel_api_dir}/adaptor-framework/application-devel.h
-  ${adaptor_devel_api_dir}/adaptor-framework/event-thread-callback.h
   ${adaptor_devel_api_dir}/adaptor-framework/graphics-backend.h
   ${adaptor_devel_api_dir}/adaptor-framework/bitmap-saver.h
   ${adaptor_devel_api_dir}/adaptor-framework/capture-devel.h
   ${adaptor_devel_api_dir}/adaptor-framework/environment-variable.h
   ${adaptor_devel_api_dir}/adaptor-framework/event-feeder.h
+  ${adaptor_devel_api_dir}/adaptor-framework/event-thread-callback.h
   ${adaptor_devel_api_dir}/adaptor-framework/feedback-plugin.h
   ${adaptor_devel_api_dir}/adaptor-framework/feedback-player.h
   ${adaptor_devel_api_dir}/adaptor-framework/file-loader.h

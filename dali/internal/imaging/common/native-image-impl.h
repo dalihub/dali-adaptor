@@ -24,7 +24,7 @@
 
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/bitmap-saver.h>
-#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
+#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
 #include <dali/internal/imaging/common/native-image-resource-destruction-result-callback.h>
 #include <dali/public-api/adaptor-framework/native-image.h>
 
@@ -174,7 +174,7 @@ public:
   /**
    * @copydoc Dali::DevelNativeImage::SetResourceDestructionCallback()
    */
-  virtual void SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback) = 0;
+  virtual void SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback) = 0;
 
   /**
    * @copydoc Dali::DevelNativeImage::SetDeferredResourceDestruction(NativeImage&, ResourceDestructionCallback)

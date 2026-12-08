@@ -456,7 +456,7 @@ bool NativeImageX::ReleaseBuffer(const Rect<uint32_t>& updatedArea)
   return false;
 }
 
-void NativeImageX::SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
+void NativeImageX::SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback)
 {
   if(mOwnResourceDestructionCallback)
   {

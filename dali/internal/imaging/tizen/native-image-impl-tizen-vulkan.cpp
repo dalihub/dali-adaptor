@@ -761,7 +761,7 @@ bool NativeImageTizenVulkan::ReleaseBuffer(const Rect<uint32_t>& updatedArea)
   return ret;
 }
 
-void NativeImageTizenVulkan::SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
+void NativeImageTizenVulkan::SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback)
 {
   std::scoped_lock lock(mMutex);
   if(mOwnResourceDestructionCallback)

@@ -91,8 +91,8 @@ void VectorAnimationRendererEventManager::AddEventHandler(VectorAnimationRendere
 
       if(!mEventTrigger)
       {
-        mEventTrigger = std::unique_ptr<Dali::Extension::EventThreadCallback>(
-          new Dali::Extension::EventThreadCallback(Dali::Callback<void()>::New(this, &VectorAnimationRendererEventManager::OnEventTriggered)));
+        mEventTrigger = std::unique_ptr<EventThreadCallback>(
+          new EventThreadCallback(MakeCallback(this, &VectorAnimationRendererEventManager::OnEventTriggered)));
       }
     }
   }

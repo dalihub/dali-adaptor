@@ -18,7 +18,6 @@ SET(TC_SOURCES
     utc-Dali-DragData.cpp
     utc-Dali-DragAndDrop.cpp
     utc-Dali-EncodedImageBuffer.cpp
-    utc-Dali-EventThreadCallback.cpp
     utc-Dali-UiContext.cpp
     utc-Dali-MouseInOutEvent.cpp
     utc-Dali-MouseInputState.cpp

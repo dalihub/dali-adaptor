@@ -27,7 +27,7 @@ WebEngineDirectRenderingState::WebEngineDirectRenderingState(WebEngineDirectRend
   mSession(std::move(session)),
   mCallback(RenderCallback::New(this, &WebEngineDirectRenderingState::OnRender, RenderCallback::ExecutionMode::ISOLATED)),
   mRenderer(DevelRenderer::New(mCallback)),
-  mTrigger(std::make_unique<Dali::Extension::EventThreadCallback>(Dali::Callback<void()>::New(this, &WebEngineDirectRenderingState::OnEvent)))
+  mTrigger(std::make_unique<EventThreadCallback>(MakeCallback(this, &WebEngineDirectRenderingState::OnEvent)))
 {
   Dali::LifecycleController::Get().TerminateSignal().Connect(this, &WebEngineDirectRenderingState::OnApplicationTerminate);
 }

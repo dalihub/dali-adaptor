@@ -18,11 +18,11 @@
  */
 
 // EXTERNAL INCLUDES
+#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
 #include <dali/devel-api/common/list-wrapper.h>
 #include <dali/devel-api/threading/conditional-wait.h>
 #include <dali/devel-api/threading/mutex.h>
 #include <dali/devel-api/threading/thread.h>
-#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 #include <dali/integration-api/adaptor-framework/log-factory-interface.h>
 #include <dali/integration-api/adaptor-framework/round-robin-container-view.h>
 #include <dali/integration-api/adaptor-framework/trace-factory-interface.h>
@@ -293,7 +293,7 @@ private:
   Dali::Mutex mCompletedTasksMutex; ///< Mutex for mCompletedTasks. We cannot lock any mutex under this scope.
   Dali::Mutex mTasksMutex;          ///< Mutex for mTasks.        We cannot lock any mutex under this scope.
 
-  std::unique_ptr<Dali::Extension::EventThreadCallback> mTrigger;
+  std::unique_ptr<EventThreadCallback> mTrigger;
 
   struct TasksCompletedImpl;
   std::unique_ptr<TasksCompletedImpl> mTasksCompletedImpl; ///< TaskS completed signal interface for AsyncTaskManager.
