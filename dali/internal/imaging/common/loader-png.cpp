@@ -17,12 +17,17 @@
 
 #include <dali/internal/imaging/common/loader-png.h>
 
+#include <algorithm>
 #include <cstring>
+#include <limits>
+#include <memory>
+#include <new>
 
 #include <png.h>
 #include <zlib.h>
 
 #include <dali/integration-api/debug.h>
+#include <dali/internal/imaging/common/image-operations.h>
 #include <dali/internal/legacy/tizen/platform-capabilities.h>
 #include <dali/internal/system/common/system-error-print.h>
 #include <dali/public-api/images/pixel-buffer.h>
@@ -109,6 +114,137 @@ bool LoadPngHeader(FILE* fp, unsigned int& width, unsigned int& height, png_stru
   return true;
 }
 
+// Recursively read a power-of-two group of rows. Each level preserves the
+// horizontal-then-vertical rounding and drops the odd edge just like DownscaleBitmap.
+struct BoxRowReader
+{
+  png_structp                                               png;
+  uint32_t                                                  width;
+  uint32_t                                                  bytesPerPixel;
+  decltype(&Internal::Platform::HalveScanlineInPlaceRGB888) halve;
+  decltype(&Internal::Platform::AverageScanlines3)          average;
+
+  void Read(uint32_t factor, uint8_t* output, uint8_t* scratch) const
+  {
+    if(factor == 1u)
+    {
+      png_read_row(png, output, nullptr);
+      return;
+    }
+
+    const uint32_t childFactor = factor / 2u;
+    const uint32_t childWidth  = width / childFactor;
+    const size_t   childBytes  = childWidth * bytesPerPixel;
+    uint8_t*       second      = scratch + childBytes;
+    uint8_t*       nextLevel   = second + childBytes;
+    Read(childFactor, scratch, nextLevel);
+    Read(childFactor, second, nextLevel);
+    halve(scratch, childWidth);
+    halve(second, childWidth);
+    average(scratch, second, output, childWidth / 2u);
+  }
+};
+
+bool ReadScaledPng(png_structp png, const ImageDimensions& source, const ImageDimensions& desired, const Pixel::Format format, Dali::PixelBuffer& bitmap)
+{
+  using namespace Internal::Platform;
+  const uint32_t bpp          = Pixel::GetBytesPerPixel(format);
+  const uint32_t width        = source.GetWidth();
+  const uint32_t height       = source.GetHeight();
+  uint32_t       factor       = 1u;
+  size_t         scratchBytes = 0u;
+  while(width / (factor * 2u) >= desired.GetWidth() && height / (factor * 2u) >= desired.GetHeight())
+  {
+    scratchBytes += 2u * (width / factor) * bpp;
+    factor *= 2u;
+  }
+
+  const ImageDimensions box(width / factor, height / factor);
+  const ImageDimensions filtered  = FitToTargetRectangle(desired, box);
+  const uint32_t        boxStride = box.GetWidth() * bpp;
+  const size_t          workBytes = std::max<size_t>(scratchBytes, width * bpp);
+  // Two rows suffice for bilinear interpolation. The BOX scratch levels in
+  // total need less than four source rows, irrespective of the reduction.
+  const bool                 linear = box != filtered;
+  std::unique_ptr<uint8_t[]> work(new(std::nothrow) uint8_t[workBytes + (linear ? 2u * boxStride : 0u)]);
+  auto                       output = Dali::PixelBuffer::New(filtered.GetWidth(), filtered.GetHeight(), format);
+  if(!work || !output || !output.GetBuffer())
+  {
+    DALI_LOG_ERROR("Could not allocate scaled PNG buffers\n");
+    return false;
+  }
+
+  // All owners are alive before setjmp. libpng errors can jump out of any row read.
+  if(setjmp(png_jmpbuf(png)))
+  {
+    DALI_LOG_ERROR("Error reading scaled PNG rows\n");
+    return false;
+  }
+
+  const bool         rgb = format == Pixel::RGB888;
+  const BoxRowReader reader{png, width, bpp, rgb ? HalveScanlineInPlaceRGB888 : HalveScanlineInPlaceRGBA8888,
+                            rgb ? AverageScanlines3 : AverageScanlinesRGBA8888};
+  uint32_t           rowsRead = 0u;
+  uint8_t*           dest     = output.GetBuffer();
+  if(linear)
+  {
+    uint8_t*       previous = work.get() + workBytes;
+    uint8_t*       current  = previous + boxStride;
+    const uint32_t deltaY   = (static_cast<uint32_t>(box.GetHeight()) << 16u) / filtered.GetHeight();
+    uint32_t       inY      = 0u;
+    for(uint32_t y = 0; y < filtered.GetHeight(); ++y, inY += deltaY)
+    {
+      const uint32_t top    = inY >> 16u;
+      const uint32_t bottom = std::min<uint32_t>(top + 1u, box.GetHeight() - 1u);
+      while(rowsRead <= bottom)
+      {
+        std::swap(previous, current);
+        reader.Read(factor, current, work.get());
+        ++rowsRead;
+      }
+      LinearSampleRgbRow(top == bottom ? current : previous, current, box.GetWidth(), format, dest, filtered.GetWidth(), inY & 0xffffu);
+      dest += output.GetStrideBytes();
+    }
+  }
+  else
+  {
+    for(; rowsRead < box.GetHeight(); ++rowsRead)
+    {
+      reader.Read(factor, dest, work.get());
+      dest += output.GetStrideBytes();
+    }
+  }
+
+  // Finish decoding rows discarded by the filter, including an odd bottom edge.
+  for(uint32_t y = rowsRead * factor; y < height; ++y)
+  {
+    png_read_row(png, work.get(), nullptr);
+  }
+  bitmap = CropAndPadBitmap(output, desired);
+  return static_cast<bool>(bitmap);
+}
+
+bool ReadFullPng(png_structp png, uint8_t* pixels, unsigned int height, unsigned int stride)
+{
+  std::unique_ptr<png_bytep[]> rows(new(std::nothrow) png_bytep[height]);
+  if(!rows)
+  {
+    DALI_LOG_ERROR("Could not allocate PNG row pointers\n");
+    return false;
+  }
+  for(unsigned int y = 0; y < height; ++y)
+  {
+    rows[y] = pixels + static_cast<size_t>(y) * stride;
+  }
+  if(setjmp(png_jmpbuf(png)))
+  {
+    DALI_LOG_ERROR("Error reading PNG image\n");
+    return false;
+  }
+  png_read_image(png, rows.get());
+  return true;
+}
+
 } // namespace
 
 bool LoadPngHeader(const Dali::ImageLoader::Input& input, unsigned int& width, unsigned int& height)
@@ -128,10 +264,7 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
   png_infop   info = NULL;
   auto_png    autoPng(png, info);
 
-  /// @todo: consider parameters
-  unsigned int y;
   unsigned int width, height;
-  png_bytep*   rows;
   unsigned int bpp   = 0; // bytes per pixel
   bool         valid = false;
 
@@ -303,10 +436,23 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
     }
   }
 
+  const auto& scaling = input.scalingParameters;
+  if(scaling.samplingMode == SamplingMode::BOX_THEN_LINEAR &&
+     png_get_interlace_type(png, info) == PNG_INTERLACE_NONE &&
+     (pixelFormat == Pixel::RGB888 || pixelFormat == Pixel::RGBA8888) &&
+     width <= std::numeric_limits<uint16_t>::max() && height <= std::numeric_limits<uint16_t>::max() &&
+     rowBytes == width * Pixel::GetBytesPerPixel(pixelFormat))
+  {
+    const ImageDimensions source(width, height);
+    const ImageDimensions desired = Internal::Platform::CalculateDesiredDimensions(source, scaling.dimensions);
+    if(desired.GetWidth() && desired.GetHeight() && (desired.GetWidth() < width || desired.GetHeight() < height))
+    {
+      return ReadScaledPng(png, source, desired, pixelFormat, bitmap);
+    }
+  }
+
   // decode the whole image into bitmap buffer
   auto pixels = (bitmap = Dali::PixelBuffer::New(bufferWidth, bufferHeight, pixelFormat)).GetBuffer();
-
-  DALI_ASSERT_DEBUG(pixels);
 
   if(!pixels)
   {
@@ -314,31 +460,7 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
     return false;
   }
 
-  rows = reinterpret_cast<png_bytep*>(malloc(sizeof(png_bytep) * height));
-  if(DALI_UNLIKELY(!rows))
-  {
-    DALI_LOG_ERROR("malloc is failed. request malloc size : %zu\n", sizeof(png_bytep) * height);
-    return false;
-  }
-
-  for(y = 0; y < height; y++)
-  {
-    rows[y] = pixels + y * stride;
-  }
-
-  if(DALI_UNLIKELY(setjmp(png_jmpbuf(png))))
-  {
-    DALI_LOG_ERROR("error during png_read_image\n");
-    free(rows);
-    return false;
-  }
-
-  // decode image
-  png_read_image(png, rows);
-
-  free(rows);
-
-  return true;
+  return ReadFullPng(png, pixels, height, stride);
 }
 
 // simple class to enforce clean-up of PNG structures

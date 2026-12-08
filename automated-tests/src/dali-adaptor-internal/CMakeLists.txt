@@ -23,6 +23,7 @@ SET(TC_SOURCES
     utc-Dali-Lifecycle-Controller.cpp
     utc-Dali-Locale.cpp
     utc-Dali-LRUCacheContainer.cpp
+    utc-Dali-PngLoader.cpp
     utc-Dali-SocketFactory.cpp
     utc-Dali-TiltSensor.cpp
     utc-Dali-TtsPlayer-internal.cpp

@@ -71,6 +71,12 @@ const char* GetPixelFormatName(Dali::Pixel::Format format);
  */
 ImageDimensions CalculateDesiredDimensions(ImageDimensions rawDimensions, ImageDimensions requestedDimensions);
 
+/** Fits the source to the target while preserving aspect ratio and avoiding upscaling. */
+ImageDimensions FitToTargetRectangle(ImageDimensions target, ImageDimensions source);
+
+/** Applies the final crop/pad step to a bitmap that has already been filtered. */
+Dali::PixelBuffer CropAndPadBitmap(Dali::PixelBuffer& bitmap, ImageDimensions desiredDimensions);
+
 /**
  * @defgroup BitmapOperations Bitmap-to-Bitmap Image operations.
  * @{
@@ -307,6 +313,20 @@ void LinearSample(const uint8_t* __restrict__ inPixels,
                   Pixel::Format   pixelFormat,
                   uint8_t* __restrict__ outPixels,
                   ImageDimensions outDimensions);
+
+/**
+ * @brief Resamples two packed RGB rows into one output row using bilinear interpolation.
+ *
+ * @param[in] top First source row.
+ * @param[in] bottom Second source row.
+ * @param[in] width Number of pixels in each source row.
+ * @param[in] format Pixel format of all rows, either RGB888 or RGBA8888.
+ * @param[out] output Destination row with room for @p outputWidth pixels.
+ * @param[in] outputWidth Number of pixels to produce.
+ * @param[in] verticalWeight Fractional weight of the bottom row, in units of 1/65536 (0 to 65535).
+ */
+void LinearSampleRgbRow(const uint8_t* top, const uint8_t* bottom, uint32_t width, Pixel::Format format,
+                        uint8_t* output, uint32_t outputWidth, uint32_t verticalWeight);
 
 /**
  * @copydoc LinearSample
