@@ -45,13 +45,13 @@ public:
 
   explicit NativeImageResourceDestructionResultCallback(DevelNativeImage::ResourceDestructionCallback callback)
   : mCallback(std::move(callback)),
-    mEventCallback(std::make_shared<EventThreadCallback>(MakeCallback(this, &NativeImageResourceDestructionResultCallback::Dispatch)))
+    mEventCallback(std::make_shared<Dali::Extension::EventThreadCallback>(Dali::Callback<void()>::New(this, &NativeImageResourceDestructionResultCallback::Dispatch)))
   {
   }
 
   // The existing backend destruction path can trigger SUCCESS without a new
   // backend-specific implementation. Disconnect this borrowed pointer before Cancel.
-  EventThreadCallback* GetEventThreadCallback() const
+  Dali::Extension::EventThreadCallback* GetEventThreadCallback() const
   {
     return mEventCallback.get();
   }
@@ -69,8 +69,8 @@ public:
 
   void Cancel()
   {
-    std::shared_ptr<EventThreadCallback>          event;
-    DevelNativeImage::ResourceDestructionCallback callback;
+    std::shared_ptr<Dali::Extension::EventThreadCallback> event;
+    DevelNativeImage::ResourceDestructionCallback         callback;
     {
       std::scoped_lock lock(mMutex);
       callback = std::move(mCallback);
@@ -82,10 +82,10 @@ public:
 private:
   void Dispatch()
   {
-    auto                                          keepAlive = shared_from_this();
-    std::shared_ptr<EventThreadCallback>          event;
-    DevelNativeImage::ResourceDestructionCallback callback;
-    Result                                        result;
+    auto                                                  keepAlive = shared_from_this();
+    std::shared_ptr<Dali::Extension::EventThreadCallback> event;
+    DevelNativeImage::ResourceDestructionCallback         callback;
+    Result                                                result;
     {
       std::scoped_lock lock(mMutex);
       event    = mEventCallback;
@@ -100,11 +100,11 @@ private:
     }
   }
 
-  std::mutex                                    mMutex;
-  DevelNativeImage::ResourceDestructionCallback mCallback;
-  std::shared_ptr<EventThreadCallback>          mEventCallback;
-  Result                                        mResult{Result::SUCCESS};
-  bool                                          mPending{false};
+  std::mutex                                            mMutex;
+  DevelNativeImage::ResourceDestructionCallback         mCallback;
+  std::shared_ptr<Dali::Extension::EventThreadCallback> mEventCallback;
+  Result                                                mResult{Result::SUCCESS};
+  bool                                                  mPending{false};
 };
 
 } // namespace Adaptor

@@ -187,7 +187,7 @@ public:
   /**
    * @copydoc Dali::NativeImage::SetResourceDestructionCallback()
    */
-  void SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback) override;
+  void SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback) override;
 
   /**
    * @copydoc Dali::DevelNativeImage::EnableBackBuffer()
@@ -241,7 +241,7 @@ private:
   Rect<uint32_t>     mUpdatedArea{}; ///< Updated area
   mutable std::mutex mMutex;
 
-  EventThreadCallback* mResourceDestructionCallback; ///< The Resource Destruction Callback
+  Dali::Extension::EventThreadCallback* mResourceDestructionCallback; ///< The Resource Destruction Callback
 
   bool mOwnTbmSurface : 1;    ///< Whether we created pixmap or not
   bool mBlendingRequired : 1; ///< Whether blending is required

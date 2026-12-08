@@ -134,6 +134,15 @@ void WindowBase::GetScreenSize(int32_t& width, int32_t& height) const
   WindowSystem::GetScreenSize(width, height);
 }
 
+bool WindowBase::WaitForSyncFence(int /* fence */, int32_t /* timeoutMilliseconds */)
+{
+  return false;
+}
+
+void WindowBase::DestroySyncFence(int /* fence */)
+{
+}
+
 WindowBase::IconifySignalType& WindowBase::IconifyChangedSignal()
 {
   return mIconifyChangedSignal;

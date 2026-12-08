@@ -25,6 +25,7 @@
 #include <dali/public-api/common/dali-common.h>
 #include <errno.h>
 #include <unistd.h>
+#include <chrono>
 
 // INTERNAL INCLUDES
 #include <dali/integration-api/adaptor-framework/shader-precompiler.h>
@@ -127,6 +128,7 @@ CombinedUpdateRenderController::CombinedUpdateRenderController(AdaptorInternalSe
   mEventThreadSemaphore(0),
   mSurfaceSemaphore(0),
   mUpdateRenderThreadWaitCondition(),
+  mSurfaceRenderWaitCondition(),
   mAdaptorInterfaces(adaptorInterfaces),
   mPerformanceInterface(adaptorInterfaces.GetPerformanceInterface()),
   mCore(adaptorInterfaces.GetCore()),
@@ -154,6 +156,8 @@ CombinedUpdateRenderController::CombinedUpdateRenderController(AdaptorInternalSe
   mIsPreCompileCancelled(FALSE),
   mNewSurface(nullptr),
   mDeletedSurface(nullptr),
+  mRenderingSurface(nullptr),
+  mPostRenderSkippedSurface(nullptr),
   mPostRendering(FALSE),
   mSurfaceResized(0),
   mForceClear(FALSE),
@@ -206,8 +210,8 @@ void CombinedUpdateRenderController::Initialize()
   // Create Update/Render Thread
   ConditionalWait::ScopedLock lock(mGraphicsInitializeWait);
   mGraphicsInitialized = false;
-  mUpdateRenderThread = new pthread_t();
-  int error           = pthread_create(mUpdateRenderThread, nullptr, InternalUpdateRenderThreadEntryFunc, this);
+  mUpdateRenderThread  = new pthread_t();
+  int error            = pthread_create(mUpdateRenderThread, nullptr, InternalUpdateRenderThreadEntryFunc, this);
   DALI_ASSERT_ALWAYS(!error && "Return code from pthread_create() when creating UpdateRenderThread");
 
   // The Update/Render thread will now run and initialise the graphics interface etc. and will then wait for Start to be called
@@ -962,6 +966,8 @@ void CombinedUpdateRenderController::UpdateRenderThread()
             continue;
           }
 
+          SetRenderingSurface(windowSurface);
+
           // clear previous frame damaged render items rects, buffer history is tracked on surface level
           mDamagedRects.clear();
 
@@ -978,9 +984,14 @@ void CombinedUpdateRenderController::UpdateRenderThread()
           BoundsInteger clippingRect; // Empty for fbo rendering
 
           // Ensure surface can be drawn to; merge damaged areas for previous frames
-          windowSurface->PreRender(sceneSurfaceResized > 0u, mDamagedRects, clippingRect);
+          const bool surfaceReady = windowSurface->PreRender(sceneSurfaceResized > 0u, mDamagedRects, clippingRect);
 
-          if(graphics.GetPartialUpdateRequired() == Integration::PartialUpdateAvailable::TRUE && clippingRect.IsEmpty())
+          if(!surfaceReady)
+          {
+            LOG_RENDER_SCENE("RenderThread: Surface is not ready. Skip presenting\n");
+            presentRequired = false;
+          }
+          else if(graphics.GetPartialUpdateRequired() == Integration::PartialUpdateAvailable::TRUE && clippingRect.IsEmpty())
           {
             DALI_LOG_INFO(gLogFilter, Debug::General, "PartialUpdate and no clip\n");
             DALI_LOG_DEBUG_INFO("ClippingRect was empty. Skip rendering\n");
@@ -1006,7 +1017,7 @@ void CombinedUpdateRenderController::UpdateRenderThread()
           // To keep this logic, we should check renderer added at least once, even if fullSwap is true!
           //
           // And also, if rendering skip was true, render instruction was not prepared. we should not present in this case.
-          if(!presentRequired && ((DALI_LIKELY(updateStatus.RendererAdded()) && !isRenderingSkipped && fullSwap) || graphicsPresentRequired))
+          if(!presentRequired && surfaceReady && ((DALI_LIKELY(updateStatus.RendererAdded()) && !isRenderingSkipped && fullSwap) || graphicsPresentRequired))
           {
             LOG_RENDER_SCENE("RenderThread: request present forcibly\n");
             presentRequired = true;
@@ -1051,6 +1062,8 @@ void CombinedUpdateRenderController::UpdateRenderThread()
           {
             SurfaceResized(sceneSurfaceResized);
           }
+
+          SetRenderingSurface(nullptr);
         }
       }
     }
@@ -1063,12 +1076,17 @@ void CombinedUpdateRenderController::UpdateRenderThread()
     TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER");
     // Process pending releases even when scene rendering was skipped.
     // Upload-only cycles do not request additional release processing.
-    if(postRenderRequired || (!uploadOnly && graphics.NeedsResourceReleaseProcessing()))
+    const bool releaseProcessingRequested = !uploadOnly && graphics.NeedsResourceReleaseProcessing();
+    if(postRenderRequired || releaseProcessingRequested)
     {
+      TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER_GRAPHICS");
       graphics.PostRender();
+      TIME_CHECKER_UPDATE_RENDER_END(postRenderRequired ? (releaseProcessingRequested ? "DALI_POST_RENDER_GRAPHICS(render, release pending)" : "DALI_POST_RENDER_GRAPHICS(render)") : "DALI_POST_RENDER_GRAPHICS(release pending only)");
     }
 
+    TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER_CORE");
     mCore.PostRender();
+    TIME_CHECKER_UPDATE_RENDER_END("DALI_POST_RENDER_CORE");
     TIME_CHECKER_UPDATE_RENDER_END("DALI_POST_RENDER");
     TRACE_UPDATE_RENDER_END("DALI_POST_RENDER");
 
@@ -1306,6 +1324,17 @@ void CombinedUpdateRenderController::SurfaceResized(uint32_t resizedCount)
   }
 }
 
+void CombinedUpdateRenderController::SetRenderingSurface(Dali::Integration::RenderSurfaceInterface* surface)
+{
+  ConditionalWait::ScopedLock lock(mSurfaceRenderWaitCondition);
+  mRenderingSurface = surface;
+
+  if(!surface)
+  {
+    mSurfaceRenderWaitCondition.Notify(lock);
+  }
+}
+
 void CombinedUpdateRenderController::PreCompileShader(std::string vertexShader, std::string fragmentShader, std::string shaderName, bool useFileCache)
 {
   auto& graphics = mAdaptorInterfaces.GetGraphicsInterface();
@@ -1401,6 +1430,51 @@ void CombinedUpdateRenderController::PostRenderComplete()
   mUpdateRenderThreadWaitCondition.Notify(lock);
 }
 
+bool CombinedUpdateRenderController::IsSurfaceRendering(Dali::Integration::RenderSurfaceInterface& surface)
+{
+  ConditionalWait::ScopedLock lock(mSurfaceRenderWaitCondition);
+  return mRenderingSurface == &surface;
+}
+
+bool CombinedUpdateRenderController::WaitForSurfaceRenderFinished(Dali::Integration::RenderSurfaceInterface& surface, uint32_t timeoutMilliseconds)
+{
+  LOG_EVENT_TRACE;
+
+  if(!mUpdateRenderThread)
+  {
+    return true;
+  }
+
+  // The post-rendering of the surface cannot be completed while the event thread is waiting here.
+  {
+    ConditionalWait::ScopedLock lock(mUpdateRenderThreadWaitCondition);
+    mPostRenderSkippedSurface = &surface;
+    if(mPostRendering)
+    {
+      mUpdateRenderThreadWaitCondition.Notify(lock);
+    }
+  }
+
+  bool finished = false;
+  {
+    const ConditionalWait::TimePoint deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMilliseconds);
+
+    ConditionalWait::ScopedLock lock(mSurfaceRenderWaitCondition);
+    while(mRenderingSurface == &surface && std::chrono::steady_clock::now() < deadline)
+    {
+      mSurfaceRenderWaitCondition.WaitUntil(lock, deadline);
+    }
+    finished = (mRenderingSurface != &surface);
+  }
+
+  {
+    ConditionalWait::ScopedLock lock(mUpdateRenderThreadWaitCondition);
+    mPostRenderSkippedSurface = nullptr;
+  }
+
+  return finished;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // POST RENDERING: RENDER THREAD
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1415,8 +1489,9 @@ void CombinedUpdateRenderController::PostRenderWaitForCompletion()
 {
   ConditionalWait::ScopedLock lock(mUpdateRenderThreadWaitCondition);
   while(mPostRendering &&
-        !mNewSurface &&     // We should NOT wait if we're replacing the surface
-        !mDeletedSurface && // We should NOT wait if we're deleting the surface
+        !mNewSurface &&                                                                   // We should NOT wait if we're replacing the surface
+        !mDeletedSurface &&                                                               // We should NOT wait if we're deleting the surface
+        !(mPostRenderSkippedSurface && mPostRenderSkippedSurface == mRenderingSurface) && // We should NOT wait if the event-thread is waiting for the surface rendering
         !mDestroyUpdateRenderThread)
   {
     mUpdateRenderThreadWaitCondition.Wait(lock);

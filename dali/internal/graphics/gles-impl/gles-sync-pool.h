@@ -200,8 +200,9 @@ public: /// Contexts relative API
    * Delete all sync objects that were created by given context.
    *
    * @param[in] currentContext The current context which will delete its sync objects.
+   * @return The number of sync objects deleted.
    */
-  void ProcessDiscardSyncObjects(const Context* currentContext);
+  std::size_t ProcessDiscardSyncObjects(const Context* currentContext);
 
   /**
    * Notify that given context will be destroyed soon.

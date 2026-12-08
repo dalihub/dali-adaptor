@@ -44,13 +44,9 @@ namespace Adaptor
 NativeImageAndroid* NativeImageAndroid::New(uint32_t width, uint32_t height, Dali::NativeImage::ColorDepth depth, Any nativeImage)
 {
   NativeImageAndroid* image = new NativeImageAndroid(width, height, depth, nativeImage);
-  DALI_ASSERT_DEBUG(image && "NativeImage allocation failed.");
 
   // 2nd phase construction
-  if(image) //< Defensive in case we ever compile without exceptions.
-  {
-    image->Initialize();
-  }
+  image->Initialize();
 
   return image;
 }
@@ -421,7 +417,7 @@ bool NativeImageAndroid::ReleaseBuffer(const Rect<uint32_t>& updatedArea)
   return false;
 }
 
-void NativeImageAndroid::SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback)
+void NativeImageAndroid::SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
 {
   if(mOwnResourceDestructionCallback)
   {

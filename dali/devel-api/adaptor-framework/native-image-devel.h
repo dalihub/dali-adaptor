@@ -23,7 +23,7 @@
 #include <string>
 
 // INTERNAL INCLUDES
-#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
+#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 #include <dali/public-api/adaptor-framework/native-image.h>
 
 namespace DALI_NAMESPACE
@@ -99,7 +99,7 @@ DALI_ADAPTOR_API bool SetPixels(NativeImage& image, uint8_t* pixbuf, const Pixel
  * @param[in] callback The Resource Destruction callback
  * @param[in] ownedCallback True if ownership of the callback is passed onto this class. False if ownership of the callback is exclude.
  */
-DALI_ADAPTOR_API void SetResourceDestructionCallback(NativeImage& image, EventThreadCallback* callback, bool ownedCallback);
+DALI_ADAPTOR_API void SetResourceDestructionCallback(NativeImage& image, Dali::Extension::EventThreadCallback* callback, bool ownedCallback);
 
 /**
  * @brief The result of a resource destruction request.

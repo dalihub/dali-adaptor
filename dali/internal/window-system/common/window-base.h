@@ -488,6 +488,28 @@ public:
   virtual int CreateFramePresentedSyncFence() = 0;
 
   /**
+   * @brief Blocks until the sync fence is signaled.
+   *
+   * The default implementation returns false.
+   *
+   * @param[in] fence The file descriptor of the sync fence
+   * @param[in] timeoutMilliseconds The maximum time to wait in milliseconds
+   * @return True if signaled, false if timed out or failed
+   * @note May be called on any thread.
+   */
+  virtual bool WaitForSyncFence(int fence, int32_t timeoutMilliseconds);
+
+  /**
+   * @brief Destroys the sync fence.
+   *
+   * The default implementation does nothing.
+   *
+   * @param[in] fence The file descriptor of the sync fence
+   * @note May be called on any thread.
+   */
+  virtual void DestroySyncFence(int fence);
+
+  /**
    * @copydoc Dali::Window::SetPositionSizeWithAngle()
    */
   virtual void SetPositionSizeWithAngle(PositionSize positionSize, int angle) = 0;

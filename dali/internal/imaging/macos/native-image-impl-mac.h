@@ -177,7 +177,7 @@ public:
   /**
    * @copydoc Dali::NativeImage::SetResourceDestructionCallback()
    */
-  void SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback) override;
+  void SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback) override;
 
   /**
    * @copydoc Dali::DevelNativeImage::EnableBackBuffer()
@@ -199,9 +199,9 @@ private:
     Any                           nativeImage);
 
 private:
-  CFRef<CGImageRef>    mImage;
-  EventThreadCallback* mResourceDestructionCallback; ///< The Resource Destruction Callback
-  bool                 mOwnResourceDestructionCallback;
+  CFRef<CGImageRef>                     mImage;
+  Dali::Extension::EventThreadCallback* mResourceDestructionCallback; ///< The Resource Destruction Callback
+  bool                                  mOwnResourceDestructionCallback;
 };
 
 } //namespace DALI_NAMESPACE::Internal::Adaptor

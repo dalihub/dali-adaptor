@@ -287,7 +287,10 @@ void ApplicationController::PreReset()
 
 void ApplicationController::PreLanguageChanged(const std::string& language)
 {
-  mAdaptor->NotifyLanguageChanged(language);
+  if(mAdaptor && Dali::Adaptor::IsAvailable())
+  {
+    mAdaptor->NotifyLanguageChanged(language);
+  }
 
   Dali::LifecycleController lifecycleController = Dali::LifecycleController::Get();
   GetImplementation(lifecycleController).OnLanguageChanged();

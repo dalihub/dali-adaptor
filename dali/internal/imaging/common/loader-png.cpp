@@ -409,6 +409,32 @@ extern "C" void FlushData(png_structp png_ptr)
   Debug::LogMessageWithFunctionLine(Debug::INFO, "PNG Flush");
 #endif // DEBUG_ENABLED
 }
+
+struct PngPixelFormat
+{
+  int      colorType;
+  unsigned pixelBytes;
+  bool     rgbaOrder;
+};
+
+PngPixelFormat GetPngPixelFormat(Pixel::Format pixelFormat)
+{
+  switch(pixelFormat)
+  {
+    case Pixel::L8:
+      return {PNG_COLOR_TYPE_GRAY, 1, true};
+    case Pixel::LA88:
+      return {PNG_COLOR_TYPE_GRAY_ALPHA, 2, true};
+    case Pixel::RGB888:
+      return {PNG_COLOR_TYPE_RGB, 3, true};
+    case Pixel::BGRA8888:
+      return {PNG_COLOR_TYPE_RGB_ALPHA, 4, false};
+    case Pixel::RGBA8888:
+      return {PNG_COLOR_TYPE_RGB_ALPHA, 4, true};
+    default:
+      return {-1, 0, true};
+  }
+}
 } // namespace
 
 /**
@@ -425,48 +451,12 @@ extern "C" void FlushData(png_structp png_ptr)
  */
 bool EncodeToPng(const unsigned char* const pixelBuffer, Vector<unsigned char>& encodedPixels, std::size_t width, std::size_t height, Pixel::Format pixelFormat)
 {
-  // Translate pixel format enum:
-  int      pngPixelFormat = -1;
-  unsigned pixelBytes     = 0;
-  bool     rgbaOrder      = true;
-
-  // Account for RGB versus BGR and presence of alpha in input pixels:
-  switch(pixelFormat)
+  // Account for RGB versus BGR and presence of alpha in input pixels.
+  const PngPixelFormat pngPixelFormat = GetPngPixelFormat(pixelFormat);
+  if(pngPixelFormat.colorType < 0)
   {
-    case Pixel::L8:
-    {
-      pngPixelFormat = PNG_COLOR_TYPE_GRAY;
-      pixelBytes     = 1;
-      break;
-    }
-    case Pixel::LA88:
-    {
-      pngPixelFormat = PNG_COLOR_TYPE_GRAY_ALPHA;
-      pixelBytes     = 2;
-      break;
-    }
-    case Pixel::RGB888:
-    {
-      pngPixelFormat = PNG_COLOR_TYPE_RGB;
-      pixelBytes     = 3;
-      break;
-    }
-    case Pixel::BGRA8888:
-    {
-      rgbaOrder = false;
-      ///! No break: fall through:
-    }
-    case Pixel::RGBA8888:
-    {
-      pngPixelFormat = PNG_COLOR_TYPE_RGB_ALPHA;
-      pixelBytes     = 4;
-      break;
-    }
-    default:
-    {
-      DALI_LOG_ERROR("Unsupported pixel format for encoding to PNG. Format enum : [%d]\n", pixelFormat);
-      return false;
-    }
+    DALI_LOG_ERROR("Unsupported pixel format for encoding to PNG. Format enum : [%d]\n", pixelFormat);
+    return false;
   }
 
   png_structp png_ptr = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
@@ -528,7 +518,7 @@ bool EncodeToPng(const unsigned char* const pixelBuffer, Vector<unsigned char>& 
   // png_set_compression_buffer_size(png_ptr, 8192)
 
   // Let lib_png know if the pixel bytes are in BGR(A) order:
-  if(!rgbaOrder)
+  if(!pngPixelFormat.rgbaOrder)
   {
     png_set_bgr(png_ptr);
   }
@@ -536,13 +526,13 @@ bool EncodeToPng(const unsigned char* const pixelBuffer, Vector<unsigned char>& 
   // Set the image information:
   const int interlace = PNG_INTERLACE_NONE;
 
-  png_set_IHDR(png_ptr, info_ptr, static_cast<png_uint_32>(width), static_cast<png_uint_32>(height), 8, pngPixelFormat, interlace, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
+  png_set_IHDR(png_ptr, info_ptr, static_cast<png_uint_32>(width), static_cast<png_uint_32>(height), 8, pngPixelFormat.colorType, interlace, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
 
   // Start to output the PNG data to our buffer:
   png_write_info(png_ptr, info_ptr);
 
   // Walk the rows:
-  const uint32_t  row_step = static_cast<uint32_t>(width * pixelBytes);
+  const uint32_t  row_step = static_cast<uint32_t>(width * pngPixelFormat.pixelBytes);
   png_bytep       row_ptr  = const_cast<png_bytep>(pixelBuffer);
   const png_bytep row_end  = row_ptr + height * row_step;
   for(; row_ptr < row_end; row_ptr += row_step)

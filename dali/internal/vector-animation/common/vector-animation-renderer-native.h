@@ -87,7 +87,7 @@ public:
   /**
    * @copydoc Dali::VectorAnimationRendererPlugin::Render(uint32_t)
    */
-  virtual bool Render(uint32_t frameNumber) = 0;
+  bool Render(uint32_t frameNumber) override = 0;
 
   /**
    * @brief Updates ThorVG picture size if a size update is pending.
