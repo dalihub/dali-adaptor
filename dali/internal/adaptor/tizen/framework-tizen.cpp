@@ -104,16 +104,13 @@ struct FrameworkTizen::Impl
       }
     }
 
-    DALI_TRACE_BEGIN(gTraceFilter, "DALI_FRAMEWORK_PLUGIN_DLOPEN");
     mHandle = dlopen(pluginName.c_str(), RTLD_LAZY);
-    DALI_TRACE_END(gTraceFilter, "DALI_FRAMEWORK_PLUGIN_DLOPEN");
     if(mHandle == nullptr)
     {
       DALI_TIZEN_DLOG(DLOG_INFO, "error : %s", dlerror());
       return;
     }
 
-    DALI_TRACE_SCOPE(gTraceFilter, "DALI_FRAMEWORK_PLUGIN_DLSYM");
     createFunctionPtr = reinterpret_cast<CreateFunction>(dlsym(mHandle, "Create"));
     if(DALI_UNLIKELY(createFunctionPtr == nullptr))
     {

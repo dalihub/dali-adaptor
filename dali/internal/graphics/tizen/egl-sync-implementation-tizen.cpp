@@ -49,8 +49,7 @@ static PFNEGLDESTROYSYNCKHRPROC          eglDestroySyncKHR          = nullptr;
 static PFNEGLWAITSYNCKHRPROC             eglWaitSyncKHR             = nullptr;
 static PFNEGLDUPNATIVEFENCEFDANDROIDPROC eglDupNativeFenceFDANDROID = nullptr;
 
-// Soak-test default: report EGL sync calls slower than 48ms without environment setup.
-DALI_INIT_TIME_CHECKER_FILTER_WITH_DEFAULT_THRESHOLD(gTimeCheckerFilter, DALI_EGL_PERFORMANCE_LOG_THRESHOLD_TIME, 48);
+DALI_INIT_TIME_CHECKER_FILTER(gTimeCheckerFilter, DALI_EGL_PERFORMANCE_LOG_THRESHOLD_TIME);
 
 } // namespace
 

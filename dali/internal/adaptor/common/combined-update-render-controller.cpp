@@ -1076,17 +1076,12 @@ void CombinedUpdateRenderController::UpdateRenderThread()
     TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER");
     // Process pending releases even when scene rendering was skipped.
     // Upload-only cycles do not request additional release processing.
-    const bool releaseProcessingRequested = !uploadOnly && graphics.NeedsResourceReleaseProcessing();
-    if(postRenderRequired || releaseProcessingRequested)
+    if(postRenderRequired || (!uploadOnly && graphics.NeedsResourceReleaseProcessing()))
     {
-      TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER_GRAPHICS");
       graphics.PostRender();
-      TIME_CHECKER_UPDATE_RENDER_END(postRenderRequired ? (releaseProcessingRequested ? "DALI_POST_RENDER_GRAPHICS(render, release pending)" : "DALI_POST_RENDER_GRAPHICS(render)") : "DALI_POST_RENDER_GRAPHICS(release pending only)");
     }
 
-    TIME_CHECKER_UPDATE_RENDER_BEGIN("DALI_POST_RENDER_CORE");
     mCore.PostRender();
-    TIME_CHECKER_UPDATE_RENDER_END("DALI_POST_RENDER_CORE");
     TIME_CHECKER_UPDATE_RENDER_END("DALI_POST_RENDER");
     TRACE_UPDATE_RENDER_END("DALI_POST_RENDER");
 

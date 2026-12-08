@@ -479,20 +479,19 @@ void SyncPool::AgeSyncObjects()
   }
 }
 
-std::size_t SyncPool::ProcessDiscardSyncObjects(const Context* currentContext)
+void SyncPool::ProcessDiscardSyncObjects(const Context* currentContext)
 {
-  std::size_t discardedCount = 0u;
-
   auto iter = mDiscardSyncObjects.find(currentContext);
   if(iter != mDiscardSyncObjects.end())
   {
-    discardedCount = iter->second.size();
-    DALI_LOG_INFO(gLogSyncFilter, Debug::Verbose, "ProcessDiscardSyncObjects: context[%p], count: %zu\n", currentContext, discardedCount);
+#ifdef DEBUG_ENABLED
+    auto& agingSyncObjectsList = iter->second;
+
+    DALI_LOG_INFO(gLogSyncFilter, Debug::Verbose, "ProcessDiscardSyncObjects: context[%p], count: %zu\n", currentContext, agingSyncObjectsList.size());
+#endif
 
     mDiscardSyncObjects.erase(iter);
   }
-
-  return discardedCount;
 }
 
 void SyncPool::InvalidateContext(const Context* invalidatedContext)
