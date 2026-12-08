@@ -110,12 +110,7 @@ const int NUM_FORMATS_BLENDING_REQUIRED = 18;
 NativeImageTizen* NativeImageTizen::New(uint32_t width, uint32_t height, Dali::NativeImage::ColorDepth depth, Any nativeImage)
 {
   NativeImageTizen* image = new NativeImageTizen(width, height, depth, nativeImage);
-  DALI_ASSERT_DEBUG(image && "NativeImage allocation failed.");
-
-  if(image)
-  {
-    image->Initialize();
-  }
+  image->Initialize();
 
   return image;
 }
