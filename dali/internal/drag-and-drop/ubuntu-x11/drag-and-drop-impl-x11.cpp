@@ -20,7 +20,6 @@
 
 // EXTERNAL INCLUDES
 #include <X11/Xlib.h>
-#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -231,34 +230,34 @@ bool DragAndDropX11::StartDragAndDrop(Dali::Actor                        source,
     return false;
   }
 
-  // Keep the MIME strings alive while ecore_x registers them.
-  const uint32_t            mimeCount = data.GetDataCount();
-  std::vector<Dali::String> mimeTypes(mimeCount);
-  std::vector<const char*>  typesArray(mimeTypes.size() + 1u);
-
   // Store mime→data mapping for SELECTION_REQUEST responses
   mDataMap.clear();
-  for(uint32_t i = 0u; i < mimeCount; ++i)
+  for(uint32_t i = 0u; i < data.GetDataCount(); ++i)
   {
-    mimeTypes[i]                         = data.GetMimeType(i);
-    typesArray[i]                        = mimeTypes[i].CStr();
-    mDataMap[std::string(typesArray[i])] = std::string(data.GetData(i).CStr());
+    const Dali::String mimeType            = data.GetMimeType(i);
+    mDataMap[std::string(mimeType.CStr())] = std::string(data.GetData(i).CStr());
   }
-  typesArray[mimeCount] = nullptr;
 
   mSourceCallback = callback;
   mDragWindow     = shadowWindow;
 
   // Register MIME types with ecore_x DnD (sets XdndTypeList property on source window)
-  ecore_x_dnd_types_set(mSourceWindowId, typesArray.data(), mimeCount);
+  int                      mimeCount = static_cast<int>(data.GetDataCount());
+  std::vector<const char*> typesArray(static_cast<std::size_t>(mimeCount) + 1);
+  for(int i = 0; i < mimeCount; ++i)
+  {
+    typesArray[i] = data.GetMimeType(i).CStr();
+  }
+  typesArray[mimeCount] = nullptr;
+  ecore_x_dnd_types_set(mSourceWindowId, typesArray.data(), static_cast<unsigned int>(mimeCount));
 
   // Pre-populate MIME types so DoPositionUpdate can use them immediately.
   // For same-process drags ecore_x never fires XDND_ENTER (pos->win stays 0),
   // so we cannot rely on HandleXdndEnter to set these.
-  mCurrentMimeCount = static_cast<int>(std::min(mimeCount, static_cast<uint32_t>(MAX_MIME_SIZE)));
+  mCurrentMimeCount = mimeCount < MAX_MIME_SIZE ? mimeCount : MAX_MIME_SIZE;
   for(int i = 0; i < mCurrentMimeCount; ++i)
   {
-    strncpy(mCurrentMimeTypesBuf[i], typesArray[i], MAX_MIME_LEN - 1);
+    strncpy(mCurrentMimeTypesBuf[i], data.GetMimeType(i).CStr(), MAX_MIME_LEN - 1);
     mCurrentMimeTypesBuf[i][MAX_MIME_LEN - 1] = '\0';
     mCurrentMimeTypes[i]                      = mCurrentMimeTypesBuf[i];
   }

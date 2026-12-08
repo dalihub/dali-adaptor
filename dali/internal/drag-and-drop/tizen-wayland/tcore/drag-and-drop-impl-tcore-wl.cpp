@@ -290,14 +290,11 @@ bool DragAndDropTcoreWl::StartDragAndDrop(Dali::Actor source, Dali::Window shado
     return false;
   }
 
-  // Keep the MIME strings alive until the backend has copied them.
-  const uint32_t            mimeTypesCount = data.GetDataCount();
-  std::vector<Dali::String> mimeTypes(mimeTypesCount);
-  std::vector<const char*>  waylandMimeTypes(mimeTypes.size() + 1u);
-  for(uint32_t i = 0u; i < mimeTypesCount; ++i)
+  int                      mimeTypesCount = static_cast<int>(data.GetDataCount());
+  std::vector<const char*> waylandMimeTypes(static_cast<size_t>(mimeTypesCount) + 1u);
+  for(int i = 0; i < mimeTypesCount; ++i)
   {
-    mimeTypes[i]        = data.GetMimeType(i);
-    waylandMimeTypes[i] = mimeTypes[i].CStr();
+    waylandMimeTypes[i] = data.GetMimeType(i).CStr();
   }
   waylandMimeTypes[mimeTypesCount] = nullptr;
 
