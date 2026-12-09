@@ -21,6 +21,7 @@
 // EXTERNAL INCLUDES
 #include <dali/devel-api/events/hit-test-algorithm.h>
 #include <dali/integration-api/debug.h>
+#include <dali/integration-api/string-utils.h>
 #include <dali/public-api/math/math-utils.h>
 
 #include <algorithm>
@@ -55,9 +56,18 @@ constexpr const char* FORCE_CHILD_SEARCH_ATTR   = "forceChildSearch";
 constexpr const char* COLLECTION_INDEX_ATTR     = "collection_index";
 constexpr const char* COLLECTION_CONTAINER_ATTR = "collection_container";
 
-void AddLocaleAttribute(std::unordered_map<std::string, std::string>& attributes)
+void AddLocaleAttribute(std::unordered_map<std::string, std::string>& attributes, Dali::Actor actor)
 {
-  std::string locale = Dali::Internal::Adaptor::Locale::GetLocaleName();
+  // The effective language of the object's actor; the application locale without an actor or with an empty language.
+  std::string locale;
+  if(actor)
+  {
+    locale = Dali::Integration::ToStdString(actor.GetEffectiveLanguage());
+  }
+  if(locale.empty())
+  {
+    locale = Dali::Internal::Adaptor::Locale::GetLocaleName();
+  }
   if(locale.empty())
   {
     attributes.erase("dali.a11y.locale");
@@ -627,7 +637,7 @@ BridgeAccessible::ReadingMaterialType BridgeAccessible::GetReadingMaterial()
   {
     attributes.insert({"suppress-screen-reader", "true"});
   }
-  AddLocaleAttribute(attributes);
+  AddLocaleAttribute(attributes, self->GetInternalActor());
 
   double      currentValue = 0.0;
   std::string currentValueText;
@@ -1187,7 +1197,7 @@ DBus::ValueOrError<std::unordered_map<std::string, std::string>> BridgeAccessibl
 
   if(window && self->GetInternalActor() == window.GetRootLayer())
   {
-    AddLocaleAttribute(attributes);
+    AddLocaleAttribute(attributes, self->GetInternalActor());
   }
   return attributes;
 }

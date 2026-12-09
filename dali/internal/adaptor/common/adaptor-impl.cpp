@@ -349,6 +349,10 @@ void Adaptor::Start()
 
   SetupSystemInformation();
   Locale::EnsureLocale();
+
+  // Set the first application language as the default language of Core; it is stored without notifying actors.
+  mCore->SetDefaultLanguage(Dali::Integration::ToDaliStringView(Locale::GetLocaleName()));
+
   TextAbstraction::Internal::UpdateShapingLanguage();
 
   // Start the callback manager
@@ -1582,6 +1586,10 @@ void Adaptor::UpdateLocale(const std::string& locale)
 
   SetRootLayoutDirection(locale);
   LocaleChangedSignal().Emit(locale);
+
+  // After the bindings have been refreshed by LocaleChangedSignal, so that the text set by
+  // the LanguageChangedSignal callbacks of actors is the final text.
+  mCore->SetDefaultLanguage(Dali::Integration::ToDaliStringView(Locale::GetLocaleName()));
 }
 
 Adaptor::Adaptor(Dali::Integration::SceneHolder window, Dali::Adaptor& adaptor, Dali::Integration::RenderSurfaceInterface* surface, EnvironmentOptions* environmentOptions, ThreadMode threadMode)

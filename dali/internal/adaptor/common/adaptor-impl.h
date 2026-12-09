@@ -323,6 +323,7 @@ public: // AdaptorInternalServices implementation
    * Initializes the FontClient cache.
    * Changes the root layout direction.
    * Emits the LocaleChangedSignal.
+   * Sets the application language as the default language of Core.
    */
   void UpdateLocale(const std::string& locale);
 
