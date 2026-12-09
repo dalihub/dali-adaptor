@@ -45,9 +45,9 @@ const char* SAMPLER_TYPE = "samplerExternalOES";
 struct DeferredNativeImageResource
 {
   DeferredNativeImageResource(EglImageExtensions*                                           inputImageExtensions,
-                             void*                                                         inputEglImage,
-                             tbm_surface_h                                                 inputResourceSurface,
-                             std::shared_ptr<NativeImageResourceDestructionResultCallback> inputResultCallback)
+                              void*                                                         inputEglImage,
+                              tbm_surface_h                                                 inputResourceSurface,
+                              std::shared_ptr<NativeImageResourceDestructionResultCallback> inputResultCallback)
   : imageExtensions(inputImageExtensions),
     eglImage(inputEglImage),
     resourceSurface(inputResourceSurface),
@@ -78,6 +78,7 @@ struct DeferredNativeImageResource
 
   void Release()
   {
+    DALI_LOG_RELEASE_INFO("Deferred native image release completed. eglImage=%p resourceSurface=%p\n", eglImage, resourceSurface);
     Discard();
     resultCallback->Notify(DevelNativeImage::ResourceDestructionResult::SUCCESS);
   }
@@ -109,12 +110,7 @@ const int NUM_FORMATS_BLENDING_REQUIRED = 18;
 NativeImageTizen* NativeImageTizen::New(uint32_t width, uint32_t height, Dali::NativeImage::ColorDepth depth, Any nativeImage)
 {
   NativeImageTizen* image = new NativeImageTizen(width, height, depth, nativeImage);
-  DALI_ASSERT_DEBUG(image && "NativeImage allocation failed.");
-
-  if(image)
-  {
-    image->Initialize();
-  }
+  image->Initialize();
 
   return image;
 }
@@ -656,6 +652,7 @@ void NativeImageTizen::DestroyResource()
       },
                                             [deferredResource]()
       { deferredResource->Discard(); });
+      DALI_LOG_RELEASE_INFO("Deferred native image release registered. image=%p surface=%p resourceSurface=%p eglImage=%p\n", this, mTbmSurface, resourceSurface, mEglImageKHR);
     }
     else
     {
@@ -899,7 +896,7 @@ bool NativeImageTizen::ReleaseBuffer(const Rect<uint32_t>& updatedArea)
   return ret;
 }
 
-void NativeImageTizen::SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback)
+void NativeImageTizen::SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
 {
   std::scoped_lock lock(mMutex);
   ResetResourceDestructionCallback();

@@ -22,6 +22,7 @@
 #include <dali/devel-api/common/singleton-service.h>
 #include <dali/integration-api/debug.h>
 #include <unistd.h>
+#include <vector>
 
 // INTERNAL INCLUDES
 #include <dali/internal/drag-and-drop/common/drag-and-drop-factory.h>
@@ -230,11 +231,14 @@ bool DragAndDropEcoreWl::StartDragAndDrop(Dali::Actor source, Dali::Window shado
   Ecore_Wl2_Display* display      = ecore_wl2_connected_display_get(nullptr);
   Ecore_Wl2_Input*   input        = ecore_wl2_input_default_input_get(display);
 
-  int                      mimeTypesCount = static_cast<int>(data.GetDataCount());
-  std::vector<const char*> waylandMimeTypes(static_cast<std::size_t>(mimeTypesCount) + 1u);
-  for(int i = 0; i < mimeTypesCount; ++i)
+  // Keep the MIME strings alive until the backend has copied them.
+  const uint32_t            mimeTypesCount = data.GetDataCount();
+  std::vector<Dali::String> mimeTypes(mimeTypesCount);
+  std::vector<const char*>  waylandMimeTypes(mimeTypes.size() + 1u);
+  for(uint32_t i = 0u; i < mimeTypesCount; ++i)
   {
-    waylandMimeTypes[i] = data.GetMimeType(i).CStr();
+    mimeTypes[i]        = data.GetMimeType(i);
+    waylandMimeTypes[i] = mimeTypes[i].CStr();
   }
   waylandMimeTypes[mimeTypesCount] = nullptr;
 

@@ -17,7 +17,13 @@
 
 // CLASS HEADER
 #include <dali/internal/system/common/locale-utils.h>
-#include <dali/public-api/common/dali-namespace.h>
+
+// EXTERNAL INCLUDES
+#include <algorithm>
+#include <cstring>
+#include <harfbuzz/hb.h>
+#include <iterator>
+#include <string_view>
 
 namespace DALI_NAMESPACE
 {
@@ -29,143 +35,118 @@ namespace Locale
 {
 namespace
 {
-struct LocaleDirectionInfo
-{
-  const char*       locale;
-  const char*       name;
-  Locale::Direction direction;
+// Sorted default-RTL languages and direction-relevant aliases from CLDR 48
+// likelySubtags, scriptMetadata and supplementalMetadata. Keep legacy "ck";
+// preserve the existing LTR policy for ks/sd and their aliases kas/snd.
+// This is a fixed direction set, not runtime likely-script inference.
+constexpr char RTL_LANGUAGES[][4] = {
+  "aao", "abh", "abv", "acm", "acq", "acw", "acx", "adf", "ae", "aeb",
+  "aec", "aee", "aeq", "afb", "aib", "aii", "aij", "aiq", "ajp", "ajt",
+  "aju", "amw", "apc", "apd", "ar", "ara", "arb", "arc", "arq", "ars",
+  "ary", "arz", "ask", "atn", "auj", "auz", "avd", "ave", "avl", "ayh",
+  "ayl", "ayn", "ayp", "azb", "bal", "bcc", "bdz", "bej", "bft", "bgn",
+  "bgp", "bhe", "bhm", "bhn", "bjf", "bjm", "bqi", "brh", "brk", "bsh",
+  "bsk", "chg", "cja", "ck", "ckb", "cld", "clh", "czk", "dcc", "def",
+  "deh", "dgl", "div", "dmk", "dml", "drw", "dv", "ecy", "esh", "fa",
+  "fas", "fay", "faz", "fia", "fub", "gbz", "ggg", "gha", "ghr", "gig",
+  "gjk", "gju", "glh", "glk", "grr", "gwc", "gwf", "gwt", "gzi", "hac",
+  "haz", "hbo", "he", "heb", "hkh", "hnd", "hno", "hoh", "hrt", "hrz",
+  "hss", "huy", "isk", "itk", "iw", "jad", "jat", "jbe", "jbn", "jdg",
+  "ji", "jnd", "jog", "jpa", "jpr", "jrb", "jye", "kbu", "kby", "kcy",
+  "kfm", "khw", "klj", "kmz", "kqd", "ktl", "kvx", "kxp", "kzh", "lad",
+  "lah", "lhs", "lki", "lrc", "lrk", "lrl", "lsa", "lsd", "lss", "luv",
+  "luz", "mby", "mde", "mey", "mfa", "mfi", "mhj", "mid", "mki", "mnj",
+  "mve", "mvy", "myz", "mzb", "mzn", "nli", "nlm", "nqo", "ntz", "nyq",
+  "oar", "obm", "odk", "oru", "ota", "otk", "oui", "pal", "pbt", "pbu",
+  "per", "pes", "pgd", "phl", "phn", "phr", "phv", "plk", "pmu", "pnb",
+  "prc", "prd", "prs", "prx", "ps", "psh", "psi", "pst", "pus", "qxq",
+  "rdb", "rhg", "rmt", "sam", "sbn", "scl", "sdb", "sdf", "sdg", "sdh",
+  "sds", "sgl", "sgr", "sgy", "shd", "shm", "shu", "shv", "siy", "siz",
+  "skr", "smp", "smy", "sog", "sqo", "sqt", "srh", "srz", "ssh", "sts",
+  "swb", "syc", "syn", "syr", "tjo", "tks", "tmr", "tnf", "tov", "tra",
+  "trg", "trm", "trw", "ug", "uig", "ur", "urd", "ush", "uzs", "vaf",
+  "vgr", "vmh", "wbk", "wlo", "wne", "wni", "wsv", "xco", "xhe", "xka",
+  "xkc", "xkj", "xkp", "xld", "xly", "xmn", "xmr", "xna", "xpr", "xsa",
+  "xsd", "xvi", "ydd", "ydg", "yhd", "yi", "yid", "yih", "yud", "zba",
+  "zdj", "zrp", "zum",
 };
 
-// clang-format off
-const LocaleDirectionInfo LOCALE_DIRECTION_LOOKUP_TABLE[] =
+bool IsAlpha(std::string_view value)
 {
-  { "af", "Afrikaans",          Locale::LEFT_TO_RIGHT },
-  { "am", "Amharic",            Locale::LEFT_TO_RIGHT },
-  { "ar", "Arabic",             Locale::RIGHT_TO_LEFT },
-  { "as", "Assamese",           Locale::LEFT_TO_RIGHT },
-  { "az", "Azerbaijani",        Locale::LEFT_TO_RIGHT },
-  { "be", "Belarusian",         Locale::LEFT_TO_RIGHT },
-  { "bg", "Bulgarian",          Locale::LEFT_TO_RIGHT },
-  { "bn", "Bengali",            Locale::LEFT_TO_RIGHT },
-  { "bo", "Tibetan",            Locale::LEFT_TO_RIGHT },
-  { "bs", "Bosnian",            Locale::LEFT_TO_RIGHT },
-  { "ca", "Catalan",            Locale::LEFT_TO_RIGHT },
-  { "ck", "Iraq",               Locale::RIGHT_TO_LEFT },
-  { "cs", "Czech",              Locale::LEFT_TO_RIGHT },
-  { "cy", "Welsh",              Locale::LEFT_TO_RIGHT },
-  { "da", "Danish",             Locale::LEFT_TO_RIGHT },
-  { "de", "German",             Locale::LEFT_TO_RIGHT },
-  { "dv", "Divehi",             Locale::RIGHT_TO_LEFT },
-  { "el", "Greek",              Locale::LEFT_TO_RIGHT },
-  { "en", "English",            Locale::LEFT_TO_RIGHT },
-  { "es", "Spanish",            Locale::LEFT_TO_RIGHT },
-  { "et", "Estonian",           Locale::LEFT_TO_RIGHT },
-  { "eu", "Basque",             Locale::LEFT_TO_RIGHT },
-  { "fa", "Farsi",              Locale::RIGHT_TO_LEFT },
-  { "fi", "Finnish",            Locale::LEFT_TO_RIGHT },
-  { "fo", "Faroese",            Locale::LEFT_TO_RIGHT },
-  { "fr", "French",             Locale::LEFT_TO_RIGHT },
-  { "gd", "Gaelic",             Locale::LEFT_TO_RIGHT },
-  { "gl", "Galician",           Locale::LEFT_TO_RIGHT },
-  { "gn", "Guarani",            Locale::LEFT_TO_RIGHT },
-  { "gu", "Gujarati",           Locale::LEFT_TO_RIGHT },
-  { "ha", "Hausa",              Locale::LEFT_TO_RIGHT },
-  { "he", "Hebrew",             Locale::RIGHT_TO_LEFT },
-  { "hi", "Hindi",              Locale::LEFT_TO_RIGHT },
-  { "hr", "Croatian",           Locale::LEFT_TO_RIGHT },
-  { "hu", "Hungarian",          Locale::LEFT_TO_RIGHT },
-  { "hy", "Armenian",           Locale::LEFT_TO_RIGHT },
-  { "id", "Indonesian",         Locale::LEFT_TO_RIGHT },
-  { "is", "Icelandic",          Locale::LEFT_TO_RIGHT },
-  { "it", "Italian",            Locale::LEFT_TO_RIGHT },
-  { "ja", "Japanese",           Locale::LEFT_TO_RIGHT },
-  { "ka", "Georgian",           Locale::LEFT_TO_RIGHT },
-  { "kk", "Kazakh",             Locale::LEFT_TO_RIGHT },
-  { "km", "Khmer",              Locale::LEFT_TO_RIGHT },
-  { "kn", "Kannada",            Locale::LEFT_TO_RIGHT },
-  { "ko", "Korean",             Locale::LEFT_TO_RIGHT },
-  { "ks", "Kashmiri",           Locale::LEFT_TO_RIGHT },
-  { "la", "Latin",              Locale::LEFT_TO_RIGHT },
-  { "lo", "Lao",                Locale::LEFT_TO_RIGHT },
-  { "lt", "Lithuanian",         Locale::LEFT_TO_RIGHT },
-  { "lv", "Latvian",            Locale::LEFT_TO_RIGHT },
-  { "mi", "Maori",              Locale::LEFT_TO_RIGHT },
-  { "mk", "FYRO Macedonia",     Locale::LEFT_TO_RIGHT },
-  { "ml", "Malayalam",          Locale::LEFT_TO_RIGHT },
-  { "mn", "Mongolian",          Locale::LEFT_TO_RIGHT },
-  { "mr", "Marathi",            Locale::LEFT_TO_RIGHT },
-  { "ms", "Malay",              Locale::LEFT_TO_RIGHT },
-  { "mt", "Maltese",            Locale::LEFT_TO_RIGHT },
-  { "my", "Burmese",            Locale::LEFT_TO_RIGHT },
-  { "nb", "Norwegian: Bokml",   Locale::LEFT_TO_RIGHT },
-  { "ne", "Nepali",             Locale::LEFT_TO_RIGHT },
-  { "nl", "Dutch",              Locale::LEFT_TO_RIGHT },
-  { "nn", "Norwegian: Nynorsk", Locale::LEFT_TO_RIGHT },
-  { "or", "Oriya",              Locale::LEFT_TO_RIGHT },
-  { "pa", "Punjabi",            Locale::LEFT_TO_RIGHT },
-  { "pl", "Polish",             Locale::LEFT_TO_RIGHT },
-  { "pt", "Portuguese",         Locale::LEFT_TO_RIGHT },
-  { "rm", "Raeto-Romance",      Locale::LEFT_TO_RIGHT },
-  { "ro", "Romanian",           Locale::LEFT_TO_RIGHT },
-  { "ru", "Russian",            Locale::LEFT_TO_RIGHT },
-  { "sa", "Sanskrit",           Locale::LEFT_TO_RIGHT },
-  { "sb", "Sorbian",            Locale::LEFT_TO_RIGHT },
-  { "sd", "Sindhi",             Locale::LEFT_TO_RIGHT },
-  { "si", "Sinhala",            Locale::LEFT_TO_RIGHT },
-  { "sk", "Slovak",             Locale::LEFT_TO_RIGHT },
-  { "sl", "Slovenian",          Locale::LEFT_TO_RIGHT },
-  { "so", "Somali",             Locale::LEFT_TO_RIGHT },
-  { "sq", "Albanian",           Locale::LEFT_TO_RIGHT },
-  { "sr", "Serbian",            Locale::LEFT_TO_RIGHT },
-  { "sv", "Swedish",            Locale::LEFT_TO_RIGHT },
-  { "sw", "Swahili",            Locale::LEFT_TO_RIGHT },
-  { "ta", "Tamil",              Locale::LEFT_TO_RIGHT },
-  { "te", "Telugu",             Locale::LEFT_TO_RIGHT },
-  { "tg", "Tajik",              Locale::LEFT_TO_RIGHT },
-  { "th", "Thai",               Locale::LEFT_TO_RIGHT },
-  { "tk", "Turkmen",            Locale::LEFT_TO_RIGHT },
-  { "tn", "Setsuana",           Locale::LEFT_TO_RIGHT },
-  { "tr", "Turkish",            Locale::LEFT_TO_RIGHT },
-  { "ts", "Tsonga",             Locale::LEFT_TO_RIGHT },
-  { "tt", "Tatar",              Locale::LEFT_TO_RIGHT },
-  { "uk", "Ukrainian",          Locale::LEFT_TO_RIGHT },
-  { "ur", "Urdu",               Locale::RIGHT_TO_LEFT },
-  { "uz", "Uzbek",              Locale::LEFT_TO_RIGHT },
-  { "vi", "Vietnamese",         Locale::LEFT_TO_RIGHT },
-  { "xh", "Xhosa",              Locale::LEFT_TO_RIGHT },
-  { "yi", "Yiddish",            Locale::RIGHT_TO_LEFT },
-  { "zh", "Chinese",            Locale::LEFT_TO_RIGHT },
-  { "zu", "Zulu",               Locale::LEFT_TO_RIGHT },
+  return std::all_of(value.begin(), value.end(), [](char c)
+  {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  });
+}
 
-  { NULL, NULL, Locale::LEFT_TO_RIGHT }
-};
-// clang-format on
+char ToLower(char c)
+{
+  return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+}
 
+std::string_view ReadSubtag(std::string_view tag, size_t& end, size_t maximumLength)
+{
+  const auto start = end;
+  while(end < tag.size() && end - start <= maximumLength)
+  {
+    const char c = tag[end];
+    if(c == '-' || c == '_' || c == '.' || c == '@')
+    {
+      break;
+    }
+    ++end;
+  }
+  return tag.substr(start, end - start);
+}
 } // unnamed namespace
 
 Locale::Direction GetDirection(const std::string& locale)
 {
-  Locale::Direction direction(Locale::LEFT_TO_RIGHT);
-
-  if(!locale.empty() && locale.size() >= 2)
+  const std::string_view tag(locale);
+  // Only inspect the primary language and optional extlangs/script/region.
+  // Bound each scan; neither opaque suffixes nor extension tails need parsing.
+  size_t     end     = 0u;
+  const auto primary = ReadSubtag(tag, end, 8u);
+  const auto length  = primary.size();
+  if(length < 2u || length > 8u || !IsAlpha(primary))
   {
-    for(const LocaleDirectionInfo* iter = &LOCALE_DIRECTION_LOOKUP_TABLE[0]; iter->locale; ++iter)
+    return Locale::LEFT_TO_RIGHT;
+  }
+  char code[9]{};
+  std::transform(tag.begin(), tag.begin() + length, code, ToLower);
+  const std::string_view language(code, length);
+  for(unsigned int extlangs = 0u; end < tag.size() && (tag[end] == '-' || tag[end] == '_'); ++extlangs)
+  {
+    ++end;
+    const auto part = ReadSubtag(tag, end, 4u);
+    if(part.size() == 4u && IsAlpha(part))
     {
-      if(!locale.compare(0, 2, iter->locale))
+      return hb_script_get_horizontal_direction(hb_script_from_string(part.data(), 4)) == HB_DIRECTION_RTL
+               ? Locale::RIGHT_TO_LEFT : Locale::LEFT_TO_RIGHT;
+    }
+    // Keep regional LTR exceptions unless an explicit script takes precedence.
+    if(part.size() == 2u && IsAlpha(part))
+    {
+      const char region[] = {ToLower(part[0]), ToLower(part[1])};
+      const std::string_view regionCode(region, 2u);
+      if(((language == "ug" || language == "uig") && (regionCode == "kz" || regionCode == "mn")) ||
+         (language == "mey" && regionCode == "sn"))
       {
-        direction = iter->direction;
-        break;
+        return Locale::LEFT_TO_RIGHT;
       }
     }
+    // Stop before a region, variant, extension or private-use subtag.
+    if(length > 3u || extlangs == 3u || part.size() != 3u || !IsAlpha(part))
+    {
+      break;
+    }
   }
-
-  return direction;
+  return std::binary_search(std::begin(RTL_LANGUAGES), std::end(RTL_LANGUAGES), code,
+                            [](const char* lhs, const char* rhs) { return std::strcmp(lhs, rhs) < 0; })
+           ? Locale::RIGHT_TO_LEFT : Locale::LEFT_TO_RIGHT;
 }
 
 } // namespace Locale
-
 } // namespace Adaptor
-
 } // namespace Internal
-
-} //namespace DALI_NAMESPACE
+} // namespace DALI_NAMESPACE

@@ -7,8 +7,8 @@ PKG_CHECK_MODULES( RPC_PORT REQUIRED rpc-port )
 SET( ENTITY_DATA_STUB_DIR ${ADAPTOR_ROOT}/dali/internal/app-entity/tizen/tidl-stub )
 SET( ENTITY_DATA_STUB_CC  ${ENTITY_DATA_STUB_DIR}/view-stub.cc )
 
-# Generated with TizenActionToolchain 2.3.0 (tidlc 3.1.6) from the
-# tizen-action 1.9.0 schemas; the device needs tizen-action >= 1.8.0.
+# Generated with TizenActionToolchain (tidlc 3.4.6) from the tizen-action 2.0
+# (in development) schemas; the device needs a matching tizen-action version.
 # To regenerate after a Tizen.Entity.View / Tizen.Action.View change, point
 # <data> at the matching TizenActionRepo/<version> directory (or
 # <tizen-action>/default-actions, which holds the same schemas):

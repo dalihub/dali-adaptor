@@ -25,6 +25,7 @@
 #include <dali/public-api/object/base-object.h>
 #include <dali/public-api/object/property-array.h>
 #include <dali/public-api/object/ref-object.h>
+#include <chrono>
 
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/window-devel.h>
@@ -32,6 +33,7 @@
 #include <dali/internal/adaptor/common/adaptor-impl.h>
 #include <dali/internal/window-system/common/event-handler.h>
 #include <dali/public-api/adaptor-framework/key-grab.h>
+#include <dali/public-api/adaptor-framework/timer.h>
 #include <dali/public-api/adaptor-framework/window.h>
 
 namespace DALI_NAMESPACE
@@ -808,6 +810,13 @@ private:
   void OnWindowRedrawRequest();
 
   /**
+   * @brief Called to hide the native window after the last presented frame is committed.
+   *
+   * @return True to keep waiting, false when the native window is hidden
+   */
+  bool OnNativeHideTimer();
+
+  /**
    * @brief Called when the window's geometry data is changed by display server or client.
    * It is based on configure noification event.
    *
@@ -1258,6 +1267,9 @@ private:
   Vector4              mBackgroundColor;
   Dali::WindowBlurInfo mBlurInfo;
 
+  Dali::Timer                           mNativeHideTimer;       ///< Hides the native window after the last presented frame is committed.
+  std::chrono::steady_clock::time_point mNativeHideRequestTime; ///< The time when the native hide is requested.
+
   bool mIsTransparent : 1;
   bool mIsFocusAcceptable : 1;
   bool mIconified : 1;
@@ -1272,6 +1284,7 @@ private:
   bool mIsUsePreLoader : 1;                ///< The flag is whether is created by preloader process or not.
   bool mIsShowOnAdaptorSet : 1;            ///< The flag is whether OnAdaptorSet() shows this window or not.
   bool mIsScreenReaderAutoReadEnabled : 1; ///< Whether automatic screen-reader reading is enabled for this window.
+  bool mIsNativeHidePending : 1;           ///< Whether the native window is waiting for the last presented frame to be committed before it is hidden.
 };
 
 } // namespace Adaptor

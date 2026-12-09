@@ -70,13 +70,9 @@ private:
 NativeImageX* NativeImageX::New(uint32_t width, uint32_t height, Dali::NativeImage::ColorDepth depth, Any nativeImage)
 {
   NativeImageX* image = new NativeImageX(width, height, depth, nativeImage);
-  DALI_ASSERT_DEBUG(image && "NativeImage allocation failed.");
 
   // 2nd phase construction
-  if(image) //< Defensive in case we ever compile without exceptions.
-  {
-    image->Initialize();
-  }
+  image->Initialize();
 
   return image;
 }
@@ -453,7 +449,7 @@ bool NativeImageX::ReleaseBuffer(const Rect<uint32_t>& updatedArea)
   return false;
 }
 
-void NativeImageX::SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback)
+void NativeImageX::SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
 {
   if(mOwnResourceDestructionCallback)
   {

@@ -42,8 +42,8 @@ const unsigned char MAGIC_BYTE_2 = 0x50;
 } // namespace Png
 
 /**
- * Loads the bitmap from an PNG file.  This function checks the header first
- * and if it is not a PNG file, then it returns straight away.
+ * @brief Decodes a PNG, downscaling eligible images while reading their rows.
+ * Other images are returned at their decoded size for common post-processing.
  * @param[in]  input  Information about the input image (including file pointer)
  * @param[out] bitmap The bitmap class where the decoded image will be stored
  * @return  true if file decoded successfully, false otherwise

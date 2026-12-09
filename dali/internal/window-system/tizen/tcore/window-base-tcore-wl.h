@@ -556,6 +556,16 @@ public:
   int CreateFramePresentedSyncFence() override;
 
   /**
+   * @copydoc  Dali::Internal::Adaptor::WindowBase::WaitForSyncFence()
+   */
+  bool WaitForSyncFence(int fence, int32_t timeoutMilliseconds) override;
+
+  /**
+   * @copydoc  Dali::Internal::Adaptor::WindowBase::DestroySyncFence()
+   */
+  void DestroySyncFence(int fence) override;
+
+  /**
    * @copydoc Dali::Internal::Adaptor::WindowBase::SetPositionSizeWithAngle()
    */
   void SetPositionSizeWithAngle(PositionSize positionSize, int angle) override;

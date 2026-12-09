@@ -17,9 +17,9 @@
  *
  */
 
-#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-direct-rendering-connection.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-direct-rendering-session.h>
+#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 #include <dali/public-api/object/base-object.h>
 #include <dali/public-api/signals/connection-tracker.h>
 #include <atomic>
@@ -45,18 +45,18 @@ private:
   void OnApplicationTerminate();
   void Complete();
 
-  Completion                                  mCompletion; ///< Retains the engine until CPU retirement completes.
-  WebEngineDirectRenderingSessionPtr          mSession;
-  RenderCallbackPtr                           mCallback;
-  Dali::Renderer                              mRenderer;
-  std::unique_ptr<EventThreadCallback>        mTrigger;
-  std::function<void()>                       mFrameSubmitted;
-  IntrusivePtr<WebEngineDirectRenderingState> mSelfReference;
-  std::atomic<bool>                           mTerminated{false};
-  std::atomic<bool>                           mFrameReady{false};
-  bool                                        mGraphicsReleased{false}; ///< Render thread only. Session owns share-group resources.
-  bool                                        mStopped{false};
-  bool                                        mCompleted{false};
+  Completion                                            mCompletion; ///< Retains the engine until CPU retirement completes.
+  WebEngineDirectRenderingSessionPtr                    mSession;
+  RenderCallbackPtr                                     mCallback;
+  Dali::Renderer                                        mRenderer;
+  std::unique_ptr<Dali::Extension::EventThreadCallback> mTrigger;
+  std::function<void()>                                 mFrameSubmitted;
+  IntrusivePtr<WebEngineDirectRenderingState>           mSelfReference;
+  std::atomic<bool>                                     mTerminated{false};
+  std::atomic<bool>                                     mFrameReady{false};
+  bool                                                  mGraphicsReleased{false}; ///< Render thread only. Session owns share-group resources.
+  bool                                                  mStopped{false};
+  bool                                                  mCompleted{false};
 };
 
 class WebEngineDirectRenderingConnection : public BaseObject

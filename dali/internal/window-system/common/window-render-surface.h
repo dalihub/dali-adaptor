@@ -23,11 +23,6 @@
 #include <dali/integration-api/scene.h>
 #include <dali/public-api/signals/connection-tracker.h>
 #include <dali/public-api/signals/dali-signal.h>
-#if defined(DALI_PROFILE_WINDOWS)
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
 
 // INTERNAL INCLUDES
 #include <dali/integration-api/adaptor-framework/render-surface-interface.h>
@@ -185,6 +180,29 @@ public: // API
    */
   void SetFrontBufferRenderingEnabled(bool enable);
 
+  /**
+   * @brief Stops presenting frames to the surface until ResumePresentation() is called.
+   *
+   * Blocks for a limited time until the frame being rendered is presented and the last presented frame is committed to the display server.
+   * @return True if the last presented frame is committed, false if timed out. IsLastFrameCommitted() checks it again then.
+   * @note Called by the window when it is hidden. Update and off-screen rendering continue.
+   */
+  bool PausePresentation();
+
+  /**
+   * @brief Checks whether the last frame presented before PausePresentation() is committed to the display server, without blocking.
+   *
+   * @return True if the last presented frame is committed
+   */
+  bool IsLastFrameCommitted();
+
+  /**
+   * @brief Resumes presenting frames to the surface.
+   *
+   * @note Called by the window when it is shown.
+   */
+  void ResumePresentation();
+
 public: // from Dali::Integration::RenderSurfaceInterface
   /**
    * @copydoc Dali::Integration::RenderSurfaceInterface::GetPositionSize()
@@ -309,6 +327,11 @@ private:
   void OnFileDescriptorEventDispatched(FileDescriptorMonitor::EventType eventBitMask, int fileDescriptor);
 
   /**
+   * @brief Takes the commit sync fence of the last presented frame, after the frame being rendered when the presentation is paused is finished.
+   */
+  void TakeLastFrameCommitSyncFence();
+
+  /**
    * @brief Set the buffer damage rects.
    *
    * @param[in] damagedRects List of damaged rects
@@ -331,12 +354,48 @@ protected:
   WindowRenderSurface& operator=(const WindowRenderSurface& rhs) = delete;
 
 private:
+  /**
+   * @brief Owns a sync fence created by the window base.
+   */
+  class SyncFence
+  {
+  public:
+    SyncFence();
+    SyncFence(WindowBase& windowBase, int fileDescriptor);
+    ~SyncFence();
+
+    SyncFence(SyncFence&& rhs) noexcept;
+    SyncFence& operator=(SyncFence&& rhs) noexcept;
+
+    SyncFence(const SyncFence&)            = delete;
+    SyncFence& operator=(const SyncFence&) = delete;
+
+    /**
+     * @brief Gets the file descriptor of the fence.
+     *
+     * @return The file descriptor, or -1 if there is no fence
+     */
+    int GetFileDescriptor() const;
+
+    /**
+     * @brief Blocks until the fence is signaled.
+     *
+     * @param[in] timeoutMilliseconds The maximum time to wait in milliseconds
+     * @return True if signaled or there is no fence, false if timed out or failed
+     */
+    bool Wait(int32_t timeoutMilliseconds) const;
+
+  private:
+    WindowBase* mWindowBase;
+    int         mFileDescriptor;
+  };
+
   struct FrameCallbackInfo
   {
-    FrameCallbackInfo(Dali::Integration::Scene::FrameCallbackContainer& callbackList, int fd)
+    FrameCallbackInfo(Dali::Integration::Scene::FrameCallbackContainer& callbackList, SyncFence&& fence)
     : callbacks(),
       fileDescriptorMonitor(),
-      fileDescriptor(fd)
+      syncFence(std::move(fence))
     {
       // Transfer owership of the CallbackBase
       for(auto&& iter : callbackList)
@@ -349,16 +408,11 @@ private:
     {
       // Delete FileDescriptorMonitor before close fd.
       fileDescriptorMonitor.reset();
-#if defined(DALI_PROFILE_WINDOWS)
-      _close(fileDescriptor);
-#else
-      close(fileDescriptor);
-#endif
     }
 
     Dali::Integration::Scene::FrameCallbackContainer callbacks;
     std::unique_ptr<FileDescriptorMonitor>           fileDescriptorMonitor;
-    int                                              fileDescriptor;
+    SyncFence                                        syncFence;
   };
 
   using FrameCallbackInfoContainer = std::vector<std::unique_ptr<FrameCallbackInfo>>;
@@ -382,13 +436,18 @@ private:                                              // Data
   int                                  mScreenRotationAngle;
   uint32_t                             mDpiHorizontal;
   uint32_t                             mDpiVertical;
-  std::vector<BoundsInteger>           mDamagedRects{}; ///< Keeps collected damaged render items rects for one render pass. These rects are rotated by scene orientation.
+  std::vector<BoundsInteger>           mDamagedRects{};           ///< Keeps collected damaged render items rects for one render pass. These rects are rotated by scene orientation.
+  SyncFence                            mCommitSyncFence;          ///< Signaled when the last presented frame is committed. Protected by mMutex.
+  SyncFence                            mLastFrameCommitSyncFence; ///< The commit sync fence being waited for after the presentation is paused. Used by the event thread only.
 
   bool mIsImeWindowSurface;
   bool mNeedWindowRotationAcknowledgement;
   bool mIsWindowOrientationChanging;
   bool mIsFrontBufferRendering;
   bool mIsFrontBufferRenderingChanged;
+  bool mIsPresentationPaused;          ///< Protected by mMutex.
+  bool mIsFrameStartedBeforePause;     ///< Whether the latest frame started before the presentation was paused. Protected by mMutex.
+  bool mIsWaitingForLastFrameRendered; ///< Whether the frame being rendered when the presentation is paused is not finished yet. Used by the event thread only.
 
 }; // class WindowRenderSurface
 

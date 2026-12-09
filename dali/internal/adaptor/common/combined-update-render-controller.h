@@ -291,6 +291,14 @@ private:
   void SurfaceResized(uint32_t resizedCount);
 
   /**
+   * Called by the Update/Render thread when it starts or finishes rendering a surface.
+   *
+   * This will lock the mutex in mSurfaceRenderWaitCondition.
+   * @param[in] surface The surface to be rendered, or nullptr when the rendering is finished.
+   */
+  void SetRenderingSurface(Dali::Integration::RenderSurfaceInterface* surface);
+
+  /**
    * PreCompile shaders for launching time
    *
    * @param[in] vertexShader vertexShader need to precompile
@@ -351,6 +359,20 @@ private:
   void PostRenderComplete() override;
 
   /////////////////////////////////////////////////////////////////////////////////////////////////
+  //// Called by the Event Thread
+  /////////////////////////////////////////////////////////////////////////////////////////////////
+
+  /**
+   * @copydoc ThreadSynchronizationInterface::IsSurfaceRendering()
+   */
+  bool IsSurfaceRendering(Dali::Integration::RenderSurfaceInterface& surface) override;
+
+  /**
+   * @copydoc ThreadSynchronizationInterface::WaitForSurfaceRenderFinished()
+   */
+  bool WaitForSurfaceRenderFinished(Dali::Integration::RenderSurfaceInterface& surface, uint32_t timeoutMilliseconds) override;
+
+  /////////////////////////////////////////////////////////////////////////////////////////////////
   //// Called by the Render Thread if post-rendering is required
   /////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -368,12 +390,13 @@ private:                                  // Attributes
   FpsTracker         mFpsTracker;         ///< Object that tracks the FPS
   UpdateStatusLogger mUpdateStatusLogger; ///< Object that logs the update-status as required.
 
-  Semaphore<>     mEventThreadSemaphore;   ///< Used by the event thread to ensure all threads have been initialised, and when replacing the surface.
+  Semaphore<>     mEventThreadSemaphore;       ///< Used by the event thread to ensure all threads have been initialised, and when replacing the surface.
   bool            mGraphicsInitialized{false}; ///< Protected by mGraphicsInitializeWait.
-  ConditionalWait mGraphicsInitializeWait; ///< Used by the render thread to ensure the graphics has been initialised.
-  Semaphore<>     mSurfaceSemaphore;       ///< Used by the event thread to ensure the surface has been deleted or replaced.
+  ConditionalWait mGraphicsInitializeWait;     ///< Used by the render thread to ensure the graphics has been initialised.
+  Semaphore<>     mSurfaceSemaphore;           ///< Used by the event thread to ensure the surface has been deleted or replaced.
 
   ConditionalWait mUpdateRenderThreadWaitCondition; ///< The wait condition for the update-render-thread.
+  ConditionalWait mSurfaceRenderWaitCondition;      ///< Used by the event thread to wait until the update-render-thread finishes rendering a surface.
 
   AdaptorInternalServices&             mAdaptorInterfaces;    ///< The adaptor internal interface
   PerformanceInterface*                mPerformanceInterface; ///< The performance logging interface
@@ -416,6 +439,9 @@ private:                                  // Attributes
 
   Dali::Integration::RenderSurfaceInterface* volatile mNewSurface;     ///< Will be set to the new-surface if requested (set by the event-thread, read & cleared by the update-render thread).
   Dali::Integration::RenderSurfaceInterface* volatile mDeletedSurface; ///< Will be set to the deleted surface if requested (set by the event-thread, read & cleared by the update-render thread).
+
+  Dali::Integration::RenderSurfaceInterface* volatile mRenderingSurface;         ///< The surface being rendered (set by the update-render thread, read by the event-thread). Protected by mSurfaceRenderWaitCondition.
+  Dali::Integration::RenderSurfaceInterface* volatile mPostRenderSkippedSurface; ///< The surface whose post-rendering should not wait for completion (set by the event-thread, read by the update-render thread). Protected by mUpdateRenderThreadWaitCondition.
 
   volatile unsigned int mPostRendering;  ///< Whether post-rendering is taking place (set by the event & render threads, read by the render-thread).
   volatile unsigned int mSurfaceResized; ///< Will be set to resize the surface (set by the event-thread, read & cleared by the update-render thread).

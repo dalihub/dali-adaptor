@@ -73,12 +73,7 @@ const int NUM_FORMATS_BLENDING_REQUIRED = 18;
 NativeImageTizenVulkan* NativeImageTizenVulkan::New(uint32_t width, uint32_t height, Dali::NativeImage::ColorDepth depth, Any nativeImage)
 {
   NativeImageTizenVulkan* image = new NativeImageTizenVulkan(width, height, depth, nativeImage);
-  DALI_ASSERT_DEBUG(image && "NativeImage allocation failed.");
-
-  if(image)
-  {
-    image->Initialize();
-  }
+  image->Initialize();
 
   return image;
 }
@@ -761,7 +756,7 @@ bool NativeImageTizenVulkan::ReleaseBuffer(const Rect<uint32_t>& updatedArea)
   return ret;
 }
 
-void NativeImageTizenVulkan::SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback)
+void NativeImageTizenVulkan::SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback)
 {
   std::scoped_lock lock(mMutex);
   if(mOwnResourceDestructionCallback)

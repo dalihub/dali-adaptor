@@ -52,6 +52,10 @@ public:
   /// Minimum visible-area ratio for an entity to be included in GetAnnotatedEntities.
   static constexpr float VISIBILITY_THRESHOLD = 0.70f;
 
+  /// Annotation entityType that marks the Actor carrying the app-provided
+  /// screen summary text (the summary itself is the annotation's entityInfo).
+  static constexpr const char* SCREEN_SUMMARY_ENTITY_TYPE = "Tizen.Entity.ScreenSummary";
+
   /**
    * @brief Constructor.
    * @param[in] provider Focus provider (may be null; can be set later).
@@ -108,6 +112,33 @@ public:
    * @return true (success even when the root is empty)
    */
   bool GetAnnotatedEntities(Dali::Actor root, const Dali::Bounds& clipBounds, std::vector<EntityData>& outEntityDataList);
+
+  /**
+   * @brief Returns the app-provided summary of the current screen.
+   *
+   * Search the focused window, or the sole visible window when focus is absent.
+   * Return false if no window can be selected. Within the selected window,
+   * Actors annotated with entityType SCREEN_SUMMARY_ENTITY_TYPE supply their annotation's
+   * entityInfo as the summary text. Actors with a hierarchy-visible
+   * annotation are preferred over hidden ones. Multiple summary annotations
+   * resolve in depth-first order.
+   *
+   * @param[out] outSummary The summary text when found
+   * @return true when a summary annotation exists (even a hidden one)
+   */
+  bool GetScreenSummary(std::string& outSummary);
+
+  /**
+   * @brief Returns the app-provided screen summary below a supplied root.
+   *
+   * This platform-neutral overload is also useful when a caller already owns
+   * the scene root and does not need Adaptor window discovery.
+   *
+   * @param[in]  root       Root Actor to search
+   * @param[out] outSummary The summary text when found
+   * @return true when a summary annotation exists (even a hidden one)
+   */
+  bool GetScreenSummary(Dali::Actor root, std::string& outSummary);
 
   /**
    * @brief Converts EntityData into a presentation representation.

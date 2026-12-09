@@ -197,7 +197,7 @@ public:
   /**
    * @copydoc Dali::NativeImage::SetResourceDestructionCallback()
    */
-  void SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback) override;
+  void SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback) override;
 
   /**
    * @copydoc Dali::DevelNativeImage::EnableBackBuffer()
@@ -236,18 +236,18 @@ private:
   void GetPixmapDetails();
 
 private:
-  uint32_t                      mWidth;                       ///< image width
-  uint32_t                      mHeight;                      ///< image heights
-  bool                          mOwnPixmap;                   ///< Whether we created pixmap or not
-  AHardwareBuffer*              mPixmap;                      ///<
-  bool                          mBlendingRequired;            ///< Whether blending is required
-  Dali::NativeImage::ColorDepth mColorDepth;                  ///< color depth of image
-  bool                          mEglImageChanged;             ///< Whether EGLImage changed or not. Reset flag as false at PrepareTexture().
-  void*                         mEglImageKHR;                 ///< From EGL extension
-  EglGraphics*                  mEglGraphics;                 ///< EGL Graphics
-  EglImageExtensions*           mEglImageExtensions;          ///< The EGL Image Extensions
-  EventThreadCallback*          mResourceDestructionCallback; ///< The Resource Destruction Callback
-  bool                          mOwnResourceDestructionCallback;
+  uint32_t                              mWidth;                       ///< image width
+  uint32_t                              mHeight;                      ///< image heights
+  bool                                  mOwnPixmap;                   ///< Whether we created pixmap or not
+  AHardwareBuffer*                      mPixmap;                      ///<
+  bool                                  mBlendingRequired;            ///< Whether blending is required
+  Dali::NativeImage::ColorDepth         mColorDepth;                  ///< color depth of image
+  bool                                  mEglImageChanged;             ///< Whether EGLImage changed or not. Reset flag as false at PrepareTexture().
+  void*                                 mEglImageKHR;                 ///< From EGL extension
+  EglGraphics*                          mEglGraphics;                 ///< EGL Graphics
+  EglImageExtensions*                   mEglImageExtensions;          ///< The EGL Image Extensions
+  Dali::Extension::EventThreadCallback* mResourceDestructionCallback; ///< The Resource Destruction Callback
+  bool                                  mOwnResourceDestructionCallback;
 };
 
 } // namespace Adaptor

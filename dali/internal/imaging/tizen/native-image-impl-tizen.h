@@ -192,9 +192,9 @@ public:
   bool ReleaseBuffer(const Rect<uint32_t>& updatedArea) override;
 
   /**
-   * @copydoc Dali::DevelNativeImage::SetResourceDestructionCallback(NativeImage&, EventThreadCallback*, bool)
+   * @copydoc Dali::DevelNativeImage::SetResourceDestructionCallback(NativeImage&, Dali::Extension::EventThreadCallback*, bool)
    */
-  void SetResourceDestructionCallback(EventThreadCallback* callback, bool ownedCallback) override;
+  void SetResourceDestructionCallback(Dali::Extension::EventThreadCallback* callback, bool ownedCallback) override;
 
   /**
    * @copydoc Dali::DevelNativeImage::SetDeferredResourceDestruction(NativeImage&, ResourceDestructionCallback)
@@ -241,18 +241,18 @@ private:
   void DestroyBackBuffer();
 
 private:
-  uint32_t                      mWidth;          ///< image width
-  uint32_t                      mHeight;         ///< image height
-  tbm_surface_h                 mTbmSurface;     ///< Tbm surface
-  tbm_surface_h                 mTbmBackSurface; ///< Back buffer
-  tbm_format                    mTbmFormat;
-  Dali::NativeImage::ColorDepth mColorDepth;    ///< color depth of image
-  Rect<uint32_t>                mUpdatedArea{}; ///< Updated area
-  mutable std::mutex            mMutex;
-  void*                         mEglImageKHR;                 ///< From EGL extension
-  EglGraphics*                  mEglGraphics;                 ///< EGL Graphics
-  EglImageExtensions*           mEglImageExtensions;          ///< The EGL Image Extensions
-  EventThreadCallback*          mResourceDestructionCallback; ///< Legacy callback only; never aliases the result callback's event
+  uint32_t                              mWidth;          ///< image width
+  uint32_t                              mHeight;         ///< image height
+  tbm_surface_h                         mTbmSurface;     ///< Tbm surface
+  tbm_surface_h                         mTbmBackSurface; ///< Back buffer
+  tbm_format                            mTbmFormat;
+  Dali::NativeImage::ColorDepth         mColorDepth;    ///< color depth of image
+  Rect<uint32_t>                        mUpdatedArea{}; ///< Updated area
+  mutable std::mutex                    mMutex;
+  void*                                 mEglImageKHR;                 ///< From EGL extension
+  EglGraphics*                          mEglGraphics;                 ///< EGL Graphics
+  EglImageExtensions*                   mEglImageExtensions;          ///< The EGL Image Extensions
+  Dali::Extension::EventThreadCallback* mResourceDestructionCallback; ///< Legacy callback only; never aliases the result callback's event
 
   std::shared_ptr<NativeImageResourceDestructionResultCallback> mDeferredResultCallback; ///< Pending result registration retained for cancellation
 

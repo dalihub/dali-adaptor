@@ -48,7 +48,7 @@ struct ClientThreadInfo
 NetworkPerformanceServer::NetworkPerformanceServer(AdaptorInternalServices&  adaptorServices,
                                                    const EnvironmentOptions& logOptions)
 : mSocketFactory(adaptorServices.GetSocketFactoryInterface()),
-  mTrigger(new EventThreadCallback(MakeCallback(this, &NetworkPerformanceServer::AutomationCallback))),
+  mTrigger(new Dali::Extension::EventThreadCallback(Dali::Callback<void()>::New(this, &NetworkPerformanceServer::AutomationCallback))),
   mLogOptions(logOptions),
   mServerThread(0),
   mListeningSocket(NULL),

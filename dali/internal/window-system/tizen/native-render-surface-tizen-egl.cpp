@@ -158,7 +158,7 @@ void NativeRenderSurfaceTizen::TriggerFrameRenderedCallback()
 
 void NativeRenderSurfaceTizen::SetFrameRenderedCallback(CallbackBase* callback)
 {
-  mFrameRenderedCallback = std::unique_ptr<EventThreadCallback>(new EventThreadCallback(callback));
+  mFrameRenderedCallback = std::unique_ptr<Dali::Extension::EventThreadCallback>(new Dali::Extension::EventThreadCallback(callback));
   DALI_LOG_DEBUG_INFO("SetFrameRenderedCallback Trigger Id(%d)\n", mFrameRenderedCallback->GetId());
 
   tbm_surface_queue_error_e result = tbm_surface_queue_add_acquirable_cb(mTbmQueue, TbmAcquirableCallback, this);

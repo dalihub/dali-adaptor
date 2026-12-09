@@ -156,13 +156,17 @@ private:
   void Initialize();
 
 private:
+#ifndef THORVG_VERSION_1
   using CreateVectorAnimationRendererFunction = Dali::VectorAnimationRendererPlugin* (*)();
+#endif
 
   std::string                          mSharedObjectName; ///< Shared object name
-  void*                                mLibHandle;        ///< Handle for the loaded library
   Dali::VectorAnimationRendererPlugin* mPlugin;           ///< Plugin handle
 
-  CreateVectorAnimationRendererFunction                    mCreateVectorAnimationRendererPtr; ///< Function pointer called in adaptor to create a plugin instance
+#ifndef THORVG_VERSION_1
+  void*                                 mLibHandle;                        ///< Handle for the loaded library
+  CreateVectorAnimationRendererFunction mCreateVectorAnimationRendererPtr; ///< Function pointer called in adaptor to create a plugin instance
+#endif
   VectorAnimationRendererPlugin::UploadCompletedSignalType mDefaultSignal;
 };
 

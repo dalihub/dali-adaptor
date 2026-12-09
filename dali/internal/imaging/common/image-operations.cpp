@@ -241,6 +241,8 @@ inline void DebugAssertDualScanlineParameters(const uint8_t* const scanline1,
   DALI_ASSERT_DEBUG(((outputScanline >= (scanline2 + widthInComponents)) || (scanline2 >= (outputScanline + widthInComponents))) && "scanline2 aliases output.");
 }
 
+} // namespace
+
 /**
  * @brief Work out the dimensions for a uniform scaling of the input that fills
  * the target rectangle while preserving the source aspect ratio.
@@ -269,6 +271,8 @@ ImageDimensions FitToTargetRectangle(ImageDimensions target, ImageDimensions sou
   return ImageDimensions(static_cast<uint32_t>((static_cast<uint64_t>(source.GetX()) * target.GetY() + source.GetY() / 2u) / source.GetY()), target.GetY());
 }
 
+namespace
+{
 /**
  * @brief Calculate the number of lines on the X and Y axis that need to be
  * cropped from the source so that the resulting bitmap covers the requested
@@ -961,6 +965,12 @@ Dali::PixelBuffer CropAndPadBitmap(Dali::PixelBuffer& bitmap, ImageDimensions de
       const auto pixelFormat = bitmap.GetPixelFormat();
 
       auto croppedBitmap = Dali::PixelBuffer::New(desiredWidth, desiredHeight, pixelFormat);
+      if(!croppedBitmap || !croppedBitmap.GetBuffer())
+      {
+        DALI_LOG_ERROR("Could not allocate cropped bitmap (%u, %u)\n", desiredWidth, desiredHeight);
+        DALI_TRACE_END(gTraceFilter, "DALI_CROP_AND_PAD_BITMAP");
+        return {};
+      }
 
       // Add some pre-calculated offsets to the bitmap pointers so this is not done within a loop.
       // The cropping is added to the source pointer, and the padding is added to the destination.
@@ -1962,6 +1972,32 @@ inline Pixel4Bytes BilinearFilter4Bytes(Pixel4Bytes tl, Pixel4Bytes tr, Pixel4By
   return pixel;
 }
 
+template<typename PIXEL, PIXEL (*BilinearFilter)(PIXEL, PIXEL, PIXEL, PIXEL, uint32_t, uint32_t)>
+inline void LinearSampleRowGeneric(const PIXEL* inScanline1, const PIXEL* inScanline2, uint32_t inputWidth,
+                                   PIXEL* outScanline, uint32_t desiredWidth, uint32_t deltaX, uint32_t inputYWeight)
+{
+  uint32_t inX = 0;
+  for(uint32_t outX = 0; outX < desiredWidth; ++outX)
+  {
+    // Work out the two pixel scanline offsets for this cluster of four samples:
+    const uint32_t integerX1 = inX >> 16u;
+    const uint32_t integerX2 = integerX1 + 1 >= inputWidth ? integerX1 : integerX1 + 1;
+
+    // Execute the loads:
+    const PIXEL pixel1 = inScanline1[integerX1];
+    const PIXEL pixel2 = inScanline2[integerX1];
+    const PIXEL pixel3 = inScanline1[integerX2];
+    const PIXEL pixel4 = inScanline2[integerX2];
+    ///@ToDo Optimise - for 1 and 2  and 4 byte types to execute a single 2, 4, or 8 byte load per pair (caveat clamping) and let half of them be unaligned.
+
+    // Weighted bilinear filter:
+    const uint32_t inputXWeight = inX & 65535u;
+    outScanline[outX]           = BilinearFilter(pixel1, pixel3, pixel2, pixel4, inputXWeight, inputYWeight);
+
+    inX += deltaX;
+  }
+}
+
 /**
  * @brief Generic version of bilinear sampling image resize function.
  * @note Limited to one compilation unit and exposed through type-specific
@@ -2015,31 +2051,27 @@ inline void LinearSampleGeneric(const uint8_t* __restrict__ inPixels,
     const PIXEL* const inScanline1 = reinterpret_cast<const PIXEL*>(inPixels + inputStrideBytes * integerY1);
     const PIXEL* const inScanline2 = reinterpret_cast<const PIXEL*>(inPixels + inputStrideBytes * integerY2);
 
-    uint32_t inX = 0;
-    for(uint32_t outX = 0; outX < desiredWidth; ++outX)
-    {
-      // Work out the two pixel scanline offsets for this cluster of four samples:
-      const uint32_t integerX1 = inX >> 16u;
-      const uint32_t integerX2 = integerX1 + 1 >= inputWidth ? integerX1 : integerX1 + 1;
-
-      // Execute the loads:
-      const PIXEL pixel1 = inScanline1[integerX1];
-      const PIXEL pixel2 = inScanline2[integerX1];
-      const PIXEL pixel3 = inScanline1[integerX2];
-      const PIXEL pixel4 = inScanline2[integerX2];
-      ///@ToDo Optimise - for 1 and 2  and 4 byte types to execute a single 2, 4, or 8 byte load per pair (caveat clamping) and let half of them be unaligned.
-
-      // Weighted bilinear filter:
-      const uint32_t inputXWeight = inX & 65535u;
-      outScanline[outX]           = BilinearFilter(pixel1, pixel3, pixel2, pixel4, inputXWeight, inputYWeight);
-
-      inX += deltaX;
-    }
+    LinearSampleRowGeneric<PIXEL, BilinearFilter>(inScanline1, inScanline2, inputWidth, outScanline, desiredWidth, deltaX, inputYWeight);
     inY += deltaY;
   }
 }
 
 } // namespace
+
+void LinearSampleRgbRow(const uint8_t* top, const uint8_t* bottom, uint32_t width, Pixel::Format format,
+                        uint8_t* output, uint32_t outputWidth, uint32_t verticalWeight)
+{
+  const uint32_t deltaX = (width << 16u) / outputWidth;
+  if(format == Pixel::RGB888)
+  {
+    LinearSampleRowGeneric<Pixel3Bytes, BilinearFilterRGB888>(reinterpret_cast<const Pixel3Bytes*>(top), reinterpret_cast<const Pixel3Bytes*>(bottom), width, reinterpret_cast<Pixel3Bytes*>(output), outputWidth, deltaX, verticalWeight);
+  }
+  else
+  {
+    DALI_ASSERT_DEBUG(format == Pixel::RGBA8888);
+    LinearSampleRowGeneric<Pixel4Bytes, BilinearFilter4Bytes>(reinterpret_cast<const Pixel4Bytes*>(top), reinterpret_cast<const Pixel4Bytes*>(bottom), width, reinterpret_cast<Pixel4Bytes*>(output), outputWidth, deltaX, verticalWeight);
+  }
+}
 
 // Format-specific linear scaling instantiations:
 

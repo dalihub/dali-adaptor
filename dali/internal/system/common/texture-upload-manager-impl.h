@@ -18,9 +18,9 @@
  */
 
 // EXTERNAL INCLUDES
-#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
 #include <dali/devel-api/common/vector-wrapper.h>
 #include <dali/devel-api/threading/mutex.h>
+#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 #include <dali/graphics-api/graphics-controller.h>
 #include <dali/graphics-api/graphics-texture.h>
 #include <dali/public-api/common/intrusive-ptr.h>
@@ -131,7 +131,7 @@ private:
 private:
   Dali::Graphics::Controller* mGraphicsController;
 
-  std::unique_ptr<EventThreadCallback> mRenderTrigger; ///< Trigger to update/render once for worker thread.
+  std::unique_ptr<Dali::Extension::EventThreadCallback> mRenderTrigger; ///< Trigger to update/render once for worker thread.
 
   Dali::Mutex        mRequestMutex; ///< For worker thread
   RequestUploadQueue mRequestUploadQueue{};

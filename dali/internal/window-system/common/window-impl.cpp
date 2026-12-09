@@ -63,6 +63,9 @@ namespace Adaptor
 namespace
 {
 Dali::TypeRegistration WINDOW_TYPE(typeid(Dali::Internal::Adaptor::Window), typeid(Dali::BaseHandle), nullptr);
+
+constexpr uint32_t NATIVE_HIDE_CHECK_INTERVAL_MILLISECONDS = 16;   ///< The interval to check whether the last presented frame is committed, while the native hide is waiting for it.
+constexpr int64_t  NATIVE_HIDE_TIMEOUT_MILLISECONDS        = 1000; ///< The maximum time from the hide request to the native hide.
 } // unnamed namespace
 
 Dali::IntrusivePtr<Window> Window::New(Any surface, const std::string& name, const std::string& className, const WindowData& windowData, const bool isUsePreLoader, const bool isShowOnAdaptorSet)
@@ -125,7 +128,8 @@ Window::Window()
   mIsFrontBufferRendering(false),
   mIsUsePreLoader(false),
   mIsShowOnAdaptorSet(false),
-  mIsScreenReaderAutoReadEnabled(true)
+  mIsScreenReaderAutoReadEnabled(true),
+  mIsNativeHidePending(false)
 {
 }
 
@@ -667,7 +671,17 @@ void Window::Show()
 {
   mVisibility = Visibility::VISIBLE;
 
-  mWindowBase->Show();
+  if(mIsNativeHidePending)
+  {
+    // The native window has not been hidden yet.
+    mIsNativeHidePending = false;
+    mNativeHideTimer.Stop();
+  }
+  else
+  {
+    mWindowBase->Show();
+  }
+  mWindowSurface->ResumePresentation();
 
   if(!mIconified)
   {
@@ -695,7 +709,26 @@ void Window::Hide()
 {
   mVisibility = Visibility::HIDDEN;
 
-  mWindowBase->Hide();
+  // No frame should be presented after the native window is hidden.
+  if(!mIsNativeHidePending)
+  {
+    mNativeHideRequestTime = std::chrono::steady_clock::now();
+    if(mWindowSurface->PausePresentation())
+    {
+      mWindowBase->Hide();
+    }
+    else
+    {
+      // Keeps waiting without blocking, since a frame committed after the native hide may show the window again.
+      mIsNativeHidePending = true;
+      if(!mNativeHideTimer)
+      {
+        mNativeHideTimer = Dali::Timer::New(NATIVE_HIDE_CHECK_INTERVAL_MILLISECONDS);
+        mNativeHideTimer.TickSignal().Connect(this, &Window::OnNativeHideTimer);
+      }
+      mNativeHideTimer.Start();
+    }
+  }
 
   if(!mIconified)
   {
@@ -1127,6 +1160,30 @@ void Window::OnWindowRedrawRequest()
   DALI_LOG_RELEASE_INFO("Window (%p), WinId (%d), window redraw request\n", this, mNativeWindowId);
 
   SetForceRendering(1u);
+}
+
+bool Window::OnNativeHideTimer()
+{
+  const bool committed = mWindowSurface->IsLastFrameCommitted();
+  const auto elapsed   = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - mNativeHideRequestTime).count();
+
+  if(!committed && elapsed < NATIVE_HIDE_TIMEOUT_MILLISECONDS)
+  {
+    return true;
+  }
+
+  if(committed)
+  {
+    DALI_LOG_RELEASE_INFO("Window (%p), WinId (%d), The last frame is committed after %d ms. Hide the native window\n", this, mNativeWindowId, static_cast<int>(elapsed));
+  }
+  else
+  {
+    DALI_LOG_ERROR("Window (%p), WinId (%d), Timed out waiting for the last frame to be committed. Hide the native window\n", this, mNativeWindowId);
+  }
+
+  mIsNativeHidePending = false;
+  mWindowBase->Hide();
+  return false;
 }
 
 void Window::OnUpdatePositionSize(Dali::PositionSize& positionSize)

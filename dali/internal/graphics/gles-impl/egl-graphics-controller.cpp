@@ -181,6 +181,9 @@ constexpr Dali::Graphics::GraphicsFeatureFlags DEFAULT_GRAPHICS_FEATURE_FLAGS = 
 
 DALI_INIT_TRACE_FILTER(gTraceFilter, DALI_TRACE_EGL, false);
 
+// Soak-test default: report PostRender steps slower than 48ms without environment setup.
+DALI_INIT_TIME_CHECKER_FILTER_WITH_DEFAULT_THRESHOLD(gTimeCheckerFilter, DALI_EGL_CONTROLLER_PERFORMANCE_LOG_THRESHOLD_TIME, 48);
+
 bool gIsShuttingDown = true; ///< Global static flag to ensure that we have single graphics controller instance per each UpdateRender thread loop.
 } // namespace
 
@@ -365,12 +368,18 @@ void EglGraphicsController::ResolvePresentRenderTarget(GLES::RenderTarget* rende
 
 void EglGraphicsController::PostRender()
 {
-  mTextureDependencyChecker.Reset();
+  {
+    DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "TextureDependencyChecker::Reset");
+    mTextureDependencyChecker.Reset();
+  }
+
+  DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
   mSyncPool.AgeSyncObjects();
 
   // Delete discarded resource context sync objects.
   // NOTE : We can assume that current context is resource context now.
-  mSyncPool.ProcessDiscardSyncObjects(mCurrentContext);
+  const std::size_t discardedSyncObjectCount = mSyncPool.ProcessDiscardSyncObjects(mCurrentContext);
+  DALI_TIME_CHECKER_END_WITH_MESSAGE(gTimeCheckerFilter, discardedSyncObjectCount > 0u ? "SyncPool::AgeSyncObjects + ProcessDiscardSyncObjects(with discards)" : "SyncPool::AgeSyncObjects + ProcessDiscardSyncObjects(no discards)");
 
   ProcessDeferredNativeImageReleases();
 }
@@ -480,6 +489,14 @@ bool EglGraphicsController::NeedsNativeImageReleaseProcessing() const
 
 void EglGraphicsController::ProcessDeferredNativeImageReleases()
 {
+  if(mDeferredNativeImageReleases.empty())
+  {
+    return;
+  }
+
+  DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
+  const std::size_t pendingReleaseCount = mDeferredNativeImageReleases.size();
+
   // Check each active fence once per PostRender with a zero timeout.
   std::vector<std::function<void()>> callbacks;
   for(auto iter = mDeferredNativeImageReleases.begin(); iter != mDeferredNativeImageReleases.end();)
@@ -531,10 +548,23 @@ void EglGraphicsController::ProcessDeferredNativeImageReleases()
     }
   }
   // Notify after iteration: callbacks may enqueue another release.
-  for(auto& callback : callbacks)
+  if(!callbacks.empty())
   {
-    callback();
+    DALI_TIME_CHECKER_BEGIN(gTimeCheckerFilter);
+    for(auto& callback : callbacks)
+    {
+      callback();
+    }
+    DALI_TIME_CHECKER_END_WITH_MESSAGE_GENERATOR(gTimeCheckerFilter, [&](std::ostringstream& oss)
+    {
+      oss << "DeferredNativeImageRelease callbacks(count:" << callbacks.size() << ")";
+    });
   }
+
+  DALI_TIME_CHECKER_END_WITH_MESSAGE_GENERATOR(gTimeCheckerFilter, [&](std::ostringstream& oss)
+  {
+    oss << "ProcessDeferredNativeImageReleases(pending:" << pendingReleaseCount << " callbacks:" << callbacks.size() << " remaining:" << mDeferredNativeImageReleases.size() << ")";
+  });
 }
 
 void EglGraphicsController::DiscardNativeImageReleases()

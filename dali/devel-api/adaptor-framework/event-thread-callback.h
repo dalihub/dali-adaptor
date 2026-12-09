@@ -18,62 +18,14 @@
  *
  */
 
-// EXTERNAL INCLUDES
-#include <dali/public-api/signals/callback.h>
-
-// EXTERNAL INCLUDES
-#include <cstdint> ///< for uint32_t
-
 // INTERNAL INCLUDES
-#include <dali/public-api/dali-adaptor-common.h>
+#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 
 namespace DALI_NAMESPACE
 {
-/**
- * @brief The EventThreadCallback class provides a mechanism for the worker thread to trigger the execution of a given callback in main event thread .
- *
- * @note The EventThreadCallback object should only be created in the main thread.
- */
-class DALI_ADAPTOR_API EventThreadCallback
-{
-public:
-  /**
-   * @brief Constructor. Create an object that will call the given callback in main event thread.
-   *
-   * @param[in] callback The callback to call.
-   */
-  EventThreadCallback(CallbackBase* callback);
-
-  /**
-   * @brief Destructor.
-   */
-  ~EventThreadCallback();
-
-  /**
-   * @brief Trigger the calling of callback.
-   *
-   * The method can be used from worker threads to notify the main thread as main thread is running the event loop and thus cannot be blocked
-   */
-  void Trigger();
-
-  /**
-   * Get the unique id of event thread callback.
-   *
-   * @return Id of this event thread callback.
-   */
-  uint32_t GetId() const;
-
-private:
-  // undefined copy constructor.
-  EventThreadCallback(const EventThreadCallback&);
-
-  // undefined assignment operator
-  EventThreadCallback& operator=(const EventThreadCallback&);
-
-private:
-  struct Impl;
-  Impl* mImpl;
-};
+// Expose EventThreadCallback as a convenience (defined in extension-api).
+// Kept for source compatibility; include the extension-api header directly.
+using EventThreadCallback = Dali::Extension::EventThreadCallback;
 
 } //namespace DALI_NAMESPACE
 #endif /* DALI_EVENT_THREAD_CALLBACK_H */

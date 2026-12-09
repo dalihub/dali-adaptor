@@ -3,6 +3,7 @@
 SET( adaptor_integration_api_src_files
   ${adaptor_integration_api_dir}/adaptor-framework/media-view-backend.cpp
   ${adaptor_integration_api_dir}/adaptor-framework/application-controller.cpp
+  ${adaptor_integration_api_dir}/adaptor-framework/locale-context.cpp
   ${adaptor_integration_api_dir}/adaptor-framework/clipboard-integ.cpp
   ${adaptor_integration_api_dir}/adaptor-framework/scene-holder.cpp
   ${adaptor_integration_api_dir}/adaptor-framework/scene-holder-impl.cpp
@@ -33,6 +34,7 @@ SET( adaptor_integration_api_header_files
   ${adaptor_integration_api_dir}/adaptor-framework/focused-actor-provider.h
   ${adaptor_integration_api_dir}/adaptor-framework/input-method-context-integ.h
   ${adaptor_integration_api_dir}/adaptor-framework/input-method-options.h
+  ${adaptor_integration_api_dir}/adaptor-framework/locale-context.h
   ${adaptor_integration_api_dir}/adaptor-framework/log-factory-interface.h
   ${adaptor_integration_api_dir}/adaptor-framework/native-render-surface.h
   ${adaptor_integration_api_dir}/adaptor-framework/native-render-surface-factory.h
@@ -42,6 +44,7 @@ SET( adaptor_integration_api_header_files
   ${adaptor_integration_api_dir}/adaptor-framework/scene-holder-impl.h
   ${adaptor_integration_api_dir}/adaptor-framework/thread-synchronization-interface.h
   ${adaptor_integration_api_dir}/adaptor-framework/trace-factory-interface.h
+  ${adaptor_integration_api_dir}/adaptor-framework/web-engine-native-handle-provider.h
   ${adaptor_integration_api_dir}/adaptor-framework/trigger-event-interface.h
   ${adaptor_integration_api_dir}/adaptor-framework/trigger-event-factory.h
   ${adaptor_integration_api_dir}/adaptor-framework/native-image-surface.h

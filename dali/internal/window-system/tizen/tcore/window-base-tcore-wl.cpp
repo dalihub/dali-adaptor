@@ -32,10 +32,14 @@
 #include <dali/public-api/events/mouse-button.h>
 #include <dali/public-api/object/any.h>
 
+#include <poll.h>
 #include <tizen-core-wl/tizen_core_wl_internal.h>
 #include <tizen-core-wl/tizen_core_wl_notification.h>
 #include <tizen-core-wl/tizen_core_wl_window_property.h>
+#include <unistd.h>
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <type_traits>
@@ -51,6 +55,7 @@
 // INTERNAL INCLUDES
 #include <dali/internal/graphics/common/egl-include.h>
 #include <dali/internal/input/common/key-impl.h>
+#include <dali/internal/system/common/system-error-print.h>
 #include <dali/internal/system/common/time-service.h>
 #include <dali/internal/window-system/common/window-impl.h>
 #include <dali/internal/window-system/common/window-render-surface.h>
@@ -4053,14 +4058,65 @@ void WindowBaseTcoreWl::SetParent(WindowBase* parentWinBase, bool belowParent)
 
 int WindowBaseTcoreWl::CreateFrameRenderedSyncFence()
 {
+  if(!mEglWindow)
+  {
+    return -1;
+  }
+
   DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "wl_egl_window_tizen_create_commit_sync_fd");
   return wl_egl_window_tizen_create_commit_sync_fd(mEglWindow);
 }
 
 int WindowBaseTcoreWl::CreateFramePresentedSyncFence()
 {
+  if(!mEglWindow)
+  {
+    return -1;
+  }
+
   DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "wl_egl_window_tizen_create_presentation_sync_fd");
   return wl_egl_window_tizen_create_presentation_sync_fd(mEglWindow);
+}
+
+bool WindowBaseTcoreWl::WaitForSyncFence(int fence, int32_t timeoutMilliseconds)
+{
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMilliseconds);
+
+  struct pollfd fds;
+  fds.fd      = fence;
+  fds.events  = POLLIN;
+  fds.revents = 0;
+
+  int result;
+  {
+    DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "poll(sync fence)");
+
+    // poll() is not restarted after a signal handler, so retry with the remaining time to keep the total wait within the timeout.
+    do
+    {
+      const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+      result               = poll(&fds, 1, static_cast<int>(std::max<decltype(remaining)>(remaining, 0)));
+    } while(result == -1 && errno == EINTR); // Failed (-1) because a signal interrupted the wait (EINTR)
+  }
+
+  if(result == -1)
+  {
+    DALI_PRINT_SYSTEM_ERROR_LOG();
+    return false;
+  }
+
+  if(result > 0 && (fds.revents & (POLLERR | POLLNVAL)))
+  {
+    DALI_LOG_ERROR("Sync fence [%d] is not valid (revents: 0x%x)\n", fence, static_cast<unsigned int>(fds.revents));
+    return false;
+  }
+
+  return result > 0;
+}
+
+void WindowBaseTcoreWl::DestroySyncFence(int fence)
+{
+  close(fence);
 }
 
 void WindowBaseTcoreWl::SetPositionSizeWithAngle(PositionSize positionSize, int angle)

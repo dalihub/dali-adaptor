@@ -43,9 +43,11 @@ const char* DEFAULT_OBJECT_NAME(DALI_LIBRARY_PREFIX "vector-animation-renderer-p
 
 VectorAnimationRendererPluginProxy::VectorAnimationRendererPluginProxy(const std::string& sharedObjectName)
 : mSharedObjectName(),
-  mLibHandle(NULL),
   mPlugin(NULL),
+#ifndef THORVG_VERSION_1
+  mLibHandle(NULL),
   mCreateVectorAnimationRendererPtr(NULL),
+#endif
   mDefaultSignal()
 {
 #ifndef THORVG_VERSION_1

@@ -19,8 +19,8 @@
  */
 
 // EXTERNAL INCLUDES
-#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
 #include <dali/devel-api/threading/conditional-wait.h>
+#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 #include <tbm_surface.h>
 #include <tbm_surface_queue.h>
 
@@ -194,9 +194,9 @@ private: // Data
   tbm_format                   mTbmFormat;
   bool                         mOwnSurface;
 
-  tbm_surface_queue_h                  mTbmQueue;
-  ThreadSynchronizationInterface*      mThreadSynchronization; ///< A pointer to the thread-synchronization
-  std::unique_ptr<EventThreadCallback> mFrameRenderedCallback; ///< The FrameRendredCallback called from graphics driver
+  tbm_surface_queue_h                                   mTbmQueue;
+  ThreadSynchronizationInterface*                       mThreadSynchronization; ///< A pointer to the thread-synchronization
+  std::unique_ptr<Dali::Extension::EventThreadCallback> mFrameRenderedCallback; ///< The FrameRendredCallback called from graphics driver
 };
 
 } //namespace DALI_NAMESPACE

@@ -61,7 +61,8 @@ const char*    EGL_ANGLE_DIRECT_COMPOSITION            = "EGL_ANGLE_direct_compo
 
 DALI_INIT_TRACE_FILTER(gTraceFilter, DALI_TRACE_EGL, true);
 
-DALI_INIT_TIME_CHECKER_FILTER(gTimeCheckerFilter, DALI_EGL_PERFORMANCE_LOG_THRESHOLD_TIME);
+// Soak-test default: report EGL calls slower than 48ms without environment setup.
+DALI_INIT_TIME_CHECKER_FILTER_WITH_DEFAULT_THRESHOLD(gTimeCheckerFilter, DALI_EGL_PERFORMANCE_LOG_THRESHOLD_TIME, 48);
 
 #if defined(DEBUG_ENABLED)
 Debug::Filter* gEglLogFilter = Debug::Filter::New(Debug::NoLogging, false, "LOG_EGL");

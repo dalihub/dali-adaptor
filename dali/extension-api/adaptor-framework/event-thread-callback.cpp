@@ -12,21 +12,34 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
  */
 
 // CLASS HEADER
-#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
+#include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 
 // INTERNAL INCLUDES
 #include <dali/integration-api/adaptor-framework/trigger-event-factory.h>
 
 namespace DALI_NAMESPACE
 {
+namespace Extension
+{
 struct EventThreadCallback::Impl
 {
   Dali::TriggerEventFactory::TriggerEventPtr eventTrigger;
-  uint32_t                                   id;
+  uint32_t                                   id{0u};
 };
+
+EventThreadCallback::EventThreadCallback(Callback<void()> callback)
+: mImpl(new Impl())
+{
+  if(callback)
+  {
+    mImpl->eventTrigger = TriggerEventFactory::CreateTriggerEvent(callback.Release());
+    mImpl->id           = mImpl->eventTrigger->GetId();
+  }
+}
 
 EventThreadCallback::EventThreadCallback(CallbackBase* callback)
 : mImpl(new Impl())
@@ -53,4 +66,5 @@ uint32_t EventThreadCallback::GetId() const
   return mImpl->id;
 }
 
+} // namespace Extension
 } //namespace DALI_NAMESPACE
