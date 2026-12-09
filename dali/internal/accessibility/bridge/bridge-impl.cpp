@@ -339,19 +339,34 @@ public:
     }, text, discardable);
   }
 
+  void ClearCurrentHighlight()
+  {
+    auto data = mData;
+    if(!data || !data->mCurrentlyHighlightedActor)
+    {
+      return;
+    }
+
+    auto highlightedActor = data->mCurrentlyHighlightedActor;
+    auto highlight        = data->mHighlightActor;
+    // The accessible can clear a highlight hosted outside the focused actor.
+    auto accessible = GetAccessible(highlightedActor);
+    if((!accessible || !accessible->ClearHighlight()) && highlight)
+    {
+      highlight.Unparent();
+    }
+    data->mCurrentlyHighlightedActor = {};
+  }
+
   /**
    * @copydoc Dali::Integration::Accessibility::Bridge::ForceDown()
    */
   void ForceDown() override
   {
+    ClearCurrentHighlight();
     if(mData)
     {
-      if(mData->mCurrentlyHighlightedActor && mData->mHighlightActor)
-      {
-        mData->mCurrentlyHighlightedActor.Remove(mData->mHighlightActor);
-      }
-      mData->mCurrentlyHighlightedActor = {};
-      mData->mHighlightActor            = {};
+      mData->mHighlightActor = {};
 
       mDisabledSignal.Emit();
       UnembedSocket(mApplication->GetAddress(), {AtspiDbusNameRegistry, "root"});
@@ -418,6 +433,7 @@ public:
     }
     mTerminateFunctionCalled = true;
 
+    ClearCurrentHighlight();
     if(mData)
     {
       // The ~Window() after this Dali::Devel::Accessibility::Point cannot emit DESTROY, because Bridge is not available. So emit DESTROY here.
@@ -425,8 +441,7 @@ public:
       {
         BridgeObject::Emit(windowAccessible, Dali::Devel::Accessibility::WindowEvent::DESTROY);
       }
-      mData->mCurrentlyHighlightedActor = {};
-      mData->mHighlightActor            = {};
+      mData->mHighlightActor = {};
     }
     mAccessibles.clear();
     ForceDown();
@@ -758,6 +773,10 @@ public:
       return;
     }
     mIsScreenReaderSuppressed = suppress;
+    if(suppress && mIsScreenReaderEnabled)
+    {
+      ClearCurrentHighlight();
+    }
     ReadScreenReaderEnabledProperty();
   }
 
@@ -824,7 +843,7 @@ public:
         mReadIsEnabledTimer.Reset();
       }
 
-      mIsEnabled = std::get<0>(msg);
+      UpdateIsEnabled(std::get<0>(msg));
       SwitchBridge();
     });
   }
@@ -833,9 +852,19 @@ public:
   {
     mAccessibilityStatusClient.addPropertyChangedEvent<bool>("IsEnabled", [this](bool res)
     {
-      mIsEnabled = res;
+      UpdateIsEnabled(res);
       SwitchBridge();
     });
+  }
+
+  void UpdateIsEnabled(bool enabled)
+  {
+    if(mIsEnabled && !enabled)
+    {
+      // ClearHighlight() requires the accessibility integration to still be up.
+      ClearCurrentHighlight();
+    }
+    mIsEnabled = enabled;
   }
 
   bool ReadScreenReaderEnabledTimerCallback()
@@ -881,9 +910,20 @@ public:
         mReadScreenReaderEnabledTimer.Reset();
       }
 
-      mIsScreenReaderEnabled = std::get<0>(msg);
+      UpdateScreenReaderEnabled(std::get<0>(msg));
       SwitchBridge();
     });
+  }
+
+  void UpdateScreenReaderEnabled(bool enabled)
+  {
+    const bool wasEnabled = mIsScreenReaderEnabled;
+    mIsScreenReaderEnabled = enabled;
+    if(wasEnabled && !enabled)
+    {
+      // Other accessibility clients can keep the bridge running.
+      ClearCurrentHighlight();
+    }
   }
 
   void EmitScreenReaderEnabledSignal()
@@ -902,7 +942,7 @@ public:
   {
     mAccessibilityStatusClient.addPropertyChangedEvent<bool>("ScreenReaderEnabled", [this](bool res)
     {
-      mIsScreenReaderEnabled = res;
+      UpdateScreenReaderEnabled(res);
       EmitScreenReaderEnabledSignal();
       SwitchBridge();
     });
