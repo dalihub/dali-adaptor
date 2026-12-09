@@ -668,7 +668,6 @@ void Window::Show()
   mVisibility = Visibility::VISIBLE;
 
   mWindowBase->Show();
-  mWindowSurface->ResumePresentation();
 
   if(!mIconified)
   {
@@ -696,8 +695,6 @@ void Window::Hide()
 {
   mVisibility = Visibility::HIDDEN;
 
-  // No frame should be presented after the native window is hidden.
-  mWindowSurface->PausePresentation();
   mWindowBase->Hide();
 
   if(!mIconified)

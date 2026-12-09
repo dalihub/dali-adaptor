@@ -24,9 +24,7 @@
 #include <dali/public-api/common/dali-utility.h>
 
 #include <algorithm>
-#include <chrono>
 #include <unordered_set>
-#include <utility>
 
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/environment-variable.h>
@@ -52,8 +50,6 @@ const int   MINIMUM_DIMENSION_CHANGE(1); ///< Minimum change for window to be co
 const float FULL_UPDATE_RATIO(0.8f);     ///< Force full update when the dirty area is larget than this ratio
 
 constexpr int MERGE_RECTS_LOGIC_THRESHOLD = 50; ///< Threshold of the number of dirty rects to switch between the legacy O(n^2) rectangle merging logic and O(n log n) interval-based approach.
-
-constexpr int32_t PAUSE_PRESENTATION_TIMEOUT_MILLISECONDS = 100; ///< The maximum time to wait for the presented frames to be committed when the presentation is paused.
 
 #if defined(DEBUG_ENABLED)
 Debug::Filter* gWindowRenderSurfaceLogFilter = Debug::Filter::New(Debug::Verbose, false, "LOG_WINDOW_RENDER_SURFACE");
@@ -528,56 +524,6 @@ void MergeIntersectingRectsAndRotate(BoundsInteger& mergingRect, std::vector<Bou
 
 } // unnamed namespace
 
-WindowRenderSurface::SyncFence::SyncFence()
-: mWindowBase(nullptr),
-  mFileDescriptor(-1)
-{
-}
-
-WindowRenderSurface::SyncFence::SyncFence(WindowBase& windowBase, int fileDescriptor)
-: mWindowBase(&windowBase),
-  mFileDescriptor(fileDescriptor)
-{
-}
-
-WindowRenderSurface::SyncFence::~SyncFence()
-{
-  if(mFileDescriptor != -1)
-  {
-    mWindowBase->DestroySyncFence(mFileDescriptor);
-  }
-}
-
-WindowRenderSurface::SyncFence::SyncFence(SyncFence&& rhs) noexcept
-: mWindowBase(std::exchange(rhs.mWindowBase, nullptr)),
-  mFileDescriptor(std::exchange(rhs.mFileDescriptor, -1))
-{
-}
-
-WindowRenderSurface::SyncFence& WindowRenderSurface::SyncFence::operator=(SyncFence&& rhs) noexcept
-{
-  if(this != &rhs)
-  {
-    if(mFileDescriptor != -1)
-    {
-      mWindowBase->DestroySyncFence(mFileDescriptor);
-    }
-    mWindowBase     = std::exchange(rhs.mWindowBase, nullptr);
-    mFileDescriptor = std::exchange(rhs.mFileDescriptor, -1);
-  }
-  return *this;
-}
-
-int WindowRenderSurface::SyncFence::GetFileDescriptor() const
-{
-  return mFileDescriptor;
-}
-
-bool WindowRenderSurface::SyncFence::Wait(int32_t timeoutMilliseconds) const
-{
-  return mFileDescriptor == -1 || mWindowBase->WaitForSyncFence(mFileDescriptor, timeoutMilliseconds);
-}
-
 WindowRenderSurface::WindowRenderSurface(Dali::PositionSize positionSize, Any surface, bool isTransparent)
 : mPositionSize(positionSize),
   mWindowBase(),
@@ -596,13 +542,11 @@ WindowRenderSurface::WindowRenderSurface(Dali::PositionSize positionSize, Any su
   mScreenRotationAngle(0),
   mDpiHorizontal(0),
   mDpiVertical(0),
-  mCommitSyncFence(),
   mIsImeWindowSurface(false),
   mNeedWindowRotationAcknowledgement(false),
   mIsWindowOrientationChanging(false),
   mIsFrontBufferRendering(false),
-  mIsFrontBufferRenderingChanged(false),
-  mIsPresentationPaused(false)
+  mIsFrontBufferRenderingChanged(false)
 {
   DALI_LOG_INFO(gWindowRenderSurfaceLogFilter, Debug::Verbose, "Creating Window\n");
   Initialize(surface);
@@ -799,10 +743,6 @@ void WindowRenderSurface::DestroySurface()
     mGraphics->DestroySurface(mSurfaceId);
     mSurfaceId = Graphics::INVALID_SURFACE_ID;
   }
-
-  // The fence of the destroyed surface may never be signaled.
-  Dali::Mutex::ScopedLock lock(mMutex);
-  mCommitSyncFence = SyncFence();
 }
 
 bool WindowRenderSurface::ReplaceGraphicsSurface()
@@ -915,18 +855,11 @@ bool WindowRenderSurface::PreRender(bool resizingSurface, const std::vector<Boun
     }
   }
 
-  // Decide before setting the damage region, so that a frame which has set it is always presented.
-  bool isPresentationPaused;
-  {
-    Dali::Mutex::ScopedLock lock(mMutex);
-    isPresentationPaused = mIsPresentationPaused;
-  }
-
   Dali::Integration::Scene::FrameCallbackContainer callbacks;
 
   Dali::Integration::Scene scene = mScene.GetHandle();
 
-  if(scene && !isPresentationPaused)
+  if(scene)
   {
     bool needFrameRenderedTrigger = false;
 
@@ -942,7 +875,7 @@ bool WindowRenderSurface::PreRender(bool resizingSurface, const std::vector<Boun
 
         DALI_LOG_RELEASE_INFO("SurfaceId(%d) CreateFrameRenderedSyncFence [%d]\n", mSurfaceId, frameRenderedSync);
 
-        mFrameCallbackInfoContainer.push_back(std::unique_ptr<FrameCallbackInfo>(new FrameCallbackInfo(callbacks, SyncFence(*mWindowBase, frameRenderedSync))));
+        mFrameCallbackInfoContainer.push_back(std::unique_ptr<FrameCallbackInfo>(new FrameCallbackInfo(callbacks, frameRenderedSync)));
 
         needFrameRenderedTrigger = true;
       }
@@ -965,7 +898,7 @@ bool WindowRenderSurface::PreRender(bool resizingSurface, const std::vector<Boun
 
         DALI_LOG_RELEASE_INFO("SurfaceId(%d) CreateFramePresentedSyncFence [%d]\n", mSurfaceId, framePresentedSync);
 
-        mFrameCallbackInfoContainer.push_back(std::unique_ptr<FrameCallbackInfo>(new FrameCallbackInfo(callbacks, SyncFence(*mWindowBase, framePresentedSync))));
+        mFrameCallbackInfoContainer.push_back(std::unique_ptr<FrameCallbackInfo>(new FrameCallbackInfo(callbacks, framePresentedSync)));
 
         needFrameRenderedTrigger = true;
       }
@@ -1057,12 +990,6 @@ bool WindowRenderSurface::PreRender(bool resizingSurface, const std::vector<Boun
     SetFullSwapCurrentFrame();
   }
 
-  // The resize is applied, but nothing is presented until the presentation is resumed.
-  if(isPresentationPaused)
-  {
-    return false;
-  }
-
   // When mIsFrontBufferRendering is not equal to mWindowBase's
   if(mIsFrontBufferRenderingChanged)
   {
@@ -1141,13 +1068,6 @@ void WindowRenderSurface::PostRender()
       // Wait until the event-thread complete the rotation event processing
       mThreadSynchronization->PostRenderWaitForCompletion();
     }
-  }
-
-  // Signaled when this frame is committed. It should be created before the swap.
-  SyncFence commitSyncFence(*mWindowBase, mIsFrontBufferRendering ? -1 : mWindowBase->CreateFrameRenderedSyncFence());
-  {
-    Dali::Mutex::ScopedLock lock(mMutex);
-    mCommitSyncFence = std::move(commitSyncFence);
   }
 
   SwapBuffers(mDamagedRects);
@@ -1237,9 +1157,9 @@ void WindowRenderSurface::ProcessFrameCallback()
   {
     if(!iter->fileDescriptorMonitor)
     {
-      iter->fileDescriptorMonitor = Dali::Internal::Adaptor::GetSystemFactory()->CreateFileDescriptorMonitor(iter->syncFence.GetFileDescriptor(), MakeCallback(this, &WindowRenderSurface::OnFileDescriptorEventDispatched), FileDescriptorMonitor::FD_READABLE);
+      iter->fileDescriptorMonitor = Dali::Internal::Adaptor::GetSystemFactory()->CreateFileDescriptorMonitor(iter->fileDescriptor, MakeCallback(this, &WindowRenderSurface::OnFileDescriptorEventDispatched), FileDescriptorMonitor::FD_READABLE);
 
-      DALI_LOG_RELEASE_INFO("SurfaceId(%d) Add handler [%d]\n", mSurfaceId, iter->syncFence.GetFileDescriptor());
+      DALI_LOG_RELEASE_INFO("SurfaceId(%d) Add handler [%d]\n", mSurfaceId, iter->fileDescriptor);
     }
   }
 }
@@ -1253,7 +1173,7 @@ void WindowRenderSurface::OnFileDescriptorEventDispatched(FileDescriptorMonitor:
     Dali::Mutex::ScopedLock lock(mMutex);
 
     auto frameCallbackInfo = std::find_if(mFrameCallbackInfoContainer.begin(), mFrameCallbackInfoContainer.end(), [fileDescriptor](std::unique_ptr<FrameCallbackInfo>& info)
-    { return info->syncFence.GetFileDescriptor() == fileDescriptor; });
+    { return info->fileDescriptor == fileDescriptor; });
     if(frameCallbackInfo != mFrameCallbackInfoContainer.end())
     {
       callbackInfo = std::move(*frameCallbackInfo);
@@ -1401,56 +1321,6 @@ void WindowRenderSurface::SetFrontBufferRenderingEnabled(bool enable)
   {
     mIsFrontBufferRendering        = enable;
     mIsFrontBufferRenderingChanged = !mIsFrontBufferRenderingChanged;
-  }
-}
-
-void WindowRenderSurface::PausePresentation()
-{
-  {
-    Dali::Mutex::ScopedLock lock(mMutex);
-    if(mIsPresentationPaused)
-    {
-      return;
-    }
-    mIsPresentationPaused = true;
-  }
-
-  const auto startTime             = std::chrono::steady_clock::now();
-  const auto deadline              = startTime + std::chrono::milliseconds(PAUSE_PRESENTATION_TIMEOUT_MILLISECONDS);
-  const auto remainingMilliseconds = [&deadline]()
-  {
-    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
-    return static_cast<int32_t>(std::max<decltype(remaining)>(remaining, 0));
-  };
-
-  // The frame being rendered is still presented, since it may have set the damage region already.
-  if(mThreadSynchronization && !mThreadSynchronization->WaitForSurfaceRenderFinished(*this, static_cast<uint32_t>(remainingMilliseconds())))
-  {
-    DALI_LOG_ERROR("SurfaceId(%d) Timed out waiting for the frame being rendered\n", mSurfaceId);
-  }
-
-  SyncFence commitSyncFence;
-  {
-    Dali::Mutex::ScopedLock lock(mMutex);
-    commitSyncFence = std::move(mCommitSyncFence);
-  }
-
-  if(!commitSyncFence.Wait(remainingMilliseconds()))
-  {
-    DALI_LOG_ERROR("SurfaceId(%d) Timed out waiting for the last frame to be committed\n", mSurfaceId);
-  }
-
-  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTime).count();
-  DALI_LOG_RELEASE_INFO("SurfaceId(%d) Presentation paused, waited %d ms\n", mSurfaceId, static_cast<int>(elapsed));
-}
-
-void WindowRenderSurface::ResumePresentation()
-{
-  Dali::Mutex::ScopedLock lock(mMutex);
-  if(mIsPresentationPaused)
-  {
-    mIsPresentationPaused = false;
-    DALI_LOG_RELEASE_INFO("SurfaceId(%d) Presentation resumed\n", mSurfaceId);
   }
 }
 
