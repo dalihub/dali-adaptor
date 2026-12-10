@@ -85,21 +85,48 @@ int main(int argc, char** argv)
   assert(getApi && initCalls && releases);
   if(scenario == "legacy-create-arguments")
   {
+    char  program[]         = "browser";
+    char  firstOption[]     = "--first-view-option";
+    char  secondOption[]    = "--second-view-option";
+    char* firstArguments[]  = {program, firstOption};
+    char* secondArguments[] = {program, secondOption};
+    auto  first             = Dali::WebEngine::New(0);
+    DALI_ASSERT_ALWAYS(first && !Runtime::HasInitializationStarted());
+    DALI_ASSERT_ALWAYS(Runtime::SetArguments(1, nullptr) == Result::INVALID_ARGUMENT);
+    first.Create(10, 10, 2, firstArguments);
+    firstOption[2] = 'X';
+    auto second    = Dali::WebEngine::New(0);
+    DALI_ASSERT_ALWAYS(second);
+    second.Create(10, 10, 2, secondArguments);
+
+    auto profile = Runtime::GetDefaultProfile();
+    DALI_ASSERT_ALWAYS(profile);
+    DALI_ASSERT_ALWAYS(!Runtime::CreateView(first, profile, 10, 10));
+    DALI_ASSERT_ALWAYS(!Runtime::CreateView(second, profile, 10, 10));
+    DALI_ASSERT_ALWAYS(initCalls() == 1);
+    uint32_t           count  = 0;
+    const char* const* stored = nullptr;
+    getApi(1)->readArguments(&count, &stored);
+    DALI_ASSERT_ALWAYS(count == 2 && std::strcmp(stored[1], "--first-view-option") == 0);
+  }
+  else if(scenario == "legacy-create-explicit-arguments")
+  {
     char program[] = "browser";
     char option[] = "--stored-option";
     char* arguments[] = {program, option};
+    char  legacyOption[]    = "--view-option";
+    char* legacyArguments[] = {program, legacyOption};
     assert(Runtime::SetArguments(2, arguments) == Result::SUCCESS);
     auto engine = Dali::WebEngine::New(0);
     assert(engine && !Runtime::HasInitializationStarted());
-    // Legacy view arguments must never be dereferenced or replace static settings.
     setenv("TEST_VIEW_FAILURE", "1", 1);
-    engine.Create(10, 10, UINT32_MAX, reinterpret_cast<char**>(1));
+    engine.Create(10, 10, 2, legacyArguments);
     unsetenv("TEST_VIEW_FAILURE");
     auto profile = Runtime::GetDefaultProfile();
     assert(profile);
     assert(Runtime::CreateView(engine, profile, 10, 10));
     engine.Destroy();
-    engine.Create(10, 10, UINT32_MAX, reinterpret_cast<char**>(1));
+    engine.Create(10, 10, 2, legacyArguments);
     assert(!Runtime::CreateView(engine, profile, 10, 10));
     assert(initCalls() == 1);
     uint32_t count = 0;
@@ -107,6 +134,36 @@ int main(int argc, char** argv)
     getApi(1)->readArguments(&count, &stored);
     assert(count == 2 && std::strcmp(stored[1], option) == 0);
     assert(Runtime::SetArguments(0, nullptr) == Result::ALREADY_INITIALIZED);
+  }
+  else if(scenario == "legacy-create-explicit-empty" || scenario == "legacy-create-invalid-arguments" ||
+          scenario == "legacy-create-after-runtime-init")
+  {
+    char  program[]   = "browser";
+    char  option[]    = "--view-option";
+    char* arguments[] = {program, nullptr};
+    if(scenario == "legacy-create-explicit-empty")
+    {
+      DALI_ASSERT_ALWAYS(Runtime::SetArguments(0, nullptr) == Result::SUCCESS);
+      arguments[1] = option;
+    }
+    const bool runtimeAlreadyInitialized = scenario == "legacy-create-after-runtime-init";
+    if(runtimeAlreadyInitialized)
+    {
+      DALI_ASSERT_ALWAYS(Runtime::GetDefaultProfile());
+      arguments[1] = option;
+    }
+    auto engine = Dali::WebEngine::New(0);
+    DALI_ASSERT_ALWAYS(engine && Runtime::HasInitializationStarted() == runtimeAlreadyInitialized);
+    engine.Create(10, 10, 2, arguments);
+
+    auto profile = Runtime::GetDefaultProfile();
+    DALI_ASSERT_ALWAYS(profile);
+    DALI_ASSERT_ALWAYS(!Runtime::CreateView(engine, profile, 10, 10));
+    DALI_ASSERT_ALWAYS(initCalls() == 1);
+    uint32_t           count  = 0;
+    const char* const* stored = nullptr;
+    getApi(1)->readArguments(&count, &stored);
+    DALI_ASSERT_ALWAYS(count == 0 && stored[0] == nullptr);
   }
   else if(scenario == "rendering-profile" || scenario == "rendering-legacy-profile")
   {

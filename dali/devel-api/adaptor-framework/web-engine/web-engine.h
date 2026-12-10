@@ -138,13 +138,15 @@ public:
    * @brief Initializes a native-image WebEngine once.
    * Repeated calls before Destroy() are rejected. Failures are logged; use
    * InitializeNativeImageRendering() when a success result is required.
+   * Uses the default profile. The process-wide arguments are considered only if
+   * this call starts the runtime and WebEngineRuntime::SetArguments() has not
+   * succeeded. A failure to validate or store these arguments is logged, and
+   * runtime initialization proceeds.
    *
-   * @param [in] width The width of Web
-   * @param [in] height The height of Web
-   * @note Uses the default profile and ignores argc/argv. Configure startup arguments
-   * through WebEngineRuntime::SetArguments() before engine initialization begins.
-   * @param [in] argc Ignored legacy argument count
-   * @param [in] argv Ignored legacy argument array
+   * @param[in] width The width of Web
+   * @param[in] height The height of Web
+   * @param[in] argc The number of legacy startup arguments
+   * @param[in] argv The legacy startup argument array, starting with the program name, or nullptr if argc is zero
    */
   void Create(uint32_t width, uint32_t height, uint32_t argc, char** argv);
 

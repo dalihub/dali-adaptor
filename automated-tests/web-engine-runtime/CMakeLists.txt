@@ -14,7 +14,9 @@ add_executable(runtime-tests runtime-tests.cpp)
 target_link_libraries(runtime-tests PRIVATE PkgConfig::DALI ${CMAKE_DL_LIBS})
 target_compile_options(runtime-tests PRIVATE -UNDEBUG)
 target_compile_definitions(runtime-tests PRIVATE TEST_PLUGIN_NAME="libdali${DALI_API_MAJOR}-web-engine-chromium-plugin.so")
-foreach(scenario transfer failure lifetime unsupported rendering-profile rendering-legacy-profile legacy-create-arguments)
+foreach(scenario transfer failure lifetime unsupported rendering-profile rendering-legacy-profile
+                 legacy-create-arguments legacy-create-explicit-arguments legacy-create-explicit-empty
+                 legacy-create-invalid-arguments legacy-create-after-runtime-init)
   add_test(NAME runtime-${scenario} COMMAND runtime-tests ${scenario})
   set_tests_properties(runtime-${scenario} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_CURRENT_BINARY_DIR}:$ENV{LD_LIBRARY_PATH}")
 endforeach()
