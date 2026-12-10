@@ -23,6 +23,8 @@ SET( SOURCES
         ${adaptor_integration_api_file_download_plugin_src_files}
         ${adaptor_extension_api_src_files}
         ${adaptor_legacy_common_src_files}
+        ${adaptor_localization_common_src_files}
+        ${adaptor_localization_windows_src_files}
         ${adaptor_network_windows_src_files}
         ${adaptor_offscreen_common_src_files}
         ${adaptor_public_api_src_files}
@@ -103,6 +105,21 @@ FIND_PACKAGE( WebP REQUIRED )
 SET(DALI_WEBP_AVAILABLE 1)
 ADD_DEFINITIONS( -DDALI_WEBP_AVAILABLE )
 
+# The translation backend reads gettext bindings and catalogs through libintl from windows-dependencies.
+FIND_PACKAGE( Intl REQUIRED )
+IF( NOT Intl_LIBRARY )
+  MESSAGE( FATAL_ERROR
+    "Windows translation requires the libintl import library. "
+    "Run the windows-dependencies vcpkg setup before building dali-adaptor."
+  )
+ENDIF()
+INCLUDE_DIRECTORIES( ${Intl_INCLUDE_DIRS} )
+
+# The translation backend converts catalogs that are not UTF-8 with libiconv, which windows-dependencies
+# installs for libintl.
+FIND_PACKAGE( Iconv REQUIRED )
+INCLUDE_DIRECTORIES( ${Iconv_INCLUDE_DIRS} )
+
 IF( thorvg_support )
     # Windows skips the pkg-config dependency discovery in deps-check.cmake.
     # Resolve TizenVG through the active CMake search paths instead. TizenVG
@@ -162,6 +179,8 @@ SET( REQUIRED_LIBS
         unofficial::cairo::cairo
         WebP::webp
         WebP::webpdemux
+        ${Intl_LIBRARIES}
+        ${Iconv_LIBRARIES}
         ${core_name}::${core_name}
         user32
         imm32
