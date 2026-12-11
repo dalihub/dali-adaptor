@@ -428,6 +428,14 @@ public:
   void RequestUpdateOnce();
 
   /**
+   * @brief Stops rendering new frames permanently. The frame being rendered is finished.
+   *
+   * Called when the application is going to be terminated. The adaptor is not resumed afterwards.
+   * @note Stop() should be called afterwards.
+   */
+  void StopRendering();
+
+  /**
    * @copydoc Dali::Adaptor::NotifySceneCreated()
    */
   void NotifySceneCreated();
@@ -787,6 +795,7 @@ private:                                          // Data
   std::unique_ptr<CallbackManager>     mCallbackManager;                       ///< Used to install callbacks
   bool                                 mNotificationOnIdleInstalled;           ///< whether the idle handler is installed to send an notification event
   bool                                 mRequiredIdleRepeat;                    ///< whether we need to repeat installed notification event in idle handler
+  bool                                 mRenderingStopped;                      ///< whether rendering new frames is stopped permanently
   TriggerEventFactory::TriggerEventPtr mNotificationTrigger;                   ///< Notification event trigger
   FeedbackPluginProxy*                 mDaliFeedbackPlugin;                    ///< Used to access feedback support
   FeedbackController*                  mFeedbackController;                    ///< Plays feedback effects for Dali-Toolkit UI Controls.
