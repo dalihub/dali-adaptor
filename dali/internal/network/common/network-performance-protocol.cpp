@@ -168,7 +168,9 @@ bool GetCommandString(CommandId commandId, CommandString& commandString)
   {
     if(CommandLookup[i].cmdId == commandId)
     {
-      strncpy(commandString, CommandLookup[i].cmdString, Min(size_t(MAX_COMMAND_STRING_LENGTH), strlen(CommandLookup[i].cmdString) + 1));
+      const size_t commandLength = Min(size_t(MAX_COMMAND_STRING_LENGTH - 1), strlen(CommandLookup[i].cmdString));
+      memcpy(commandString, CommandLookup[i].cmdString, commandLength);
+      commandString[commandLength] = '\0';
       return true;
     }
   }
