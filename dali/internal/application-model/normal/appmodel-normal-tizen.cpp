@@ -28,12 +28,17 @@
 #include <glib.h>
 #include <system_info.h>
 #include <system_settings.h>
+
+// Suppress warnings from widget base headers which are not part of Dali codebase
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #include <app_core_task_base.hh>
 #include <app_core_ui_base.hh>
 #ifdef USE_TCORE_BACKEND
 #include <app_core_tcore_base.hh>
 #endif
 #include <app_event_internal.hh>
+#pragma GCC diagnostic pop
 
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/environment-variable.h>

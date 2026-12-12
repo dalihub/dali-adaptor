@@ -20,11 +20,16 @@
 
 // EXTERNAL INCLUDES
 #include <dali/public-api/signals/connection-tracker.h>
+
+// Suppress warnings from widget base headers which are not part of Dali codebase
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #ifdef USE_TCORE_BACKEND
 #include <widget_base.hh>
 #else
 #include <widget_base.h>
 #endif
+#pragma GCC diagnostic pop
 
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/widget-impl.h>

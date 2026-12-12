@@ -22,6 +22,7 @@
 
 // EXTERNAL INCLUDES
 #include <dali/public-api/common/dali-utility.h>
+#include <dali/public-api/common/type-traits.h>
 #include <fcntl.h>
 #include <gif_lib.h>
 #include <sys/stat.h>
@@ -1429,11 +1430,11 @@ bool WalkThroughGifRecords(
           if(x != 0 || y != 0 || w != static_cast<int>(prop.w) || h != static_cast<int>(prop.h))
           {
             const std::uint32_t backgroundColor = GetBackgroundColor(loaderInfo.gifAccessor->gif, frameInfo);
-            FillImage(reinterpret_cast<uint32_t*>(pixels), prop.w, backgroundColor, 0, 0, prop.w, prop.h);
+            FillImage(Dali::AssumeAlignedCast<uint32_t*>(pixels), prop.w, backgroundColor, 0, 0, prop.w, prop.h);
           }
 
           // and decode the gif with overwriting
-          if(DALI_UNLIKELY(!DecodeImage(loaderInfo.gifAccessor->gif, loaderInfo.cachedColor, reinterpret_cast<uint32_t*>(pixels), prop.w, xin, yin, frameInfo->transparent, x, y, w, h, true, 0u)))
+          if(DALI_UNLIKELY(!DecodeImage(loaderInfo.gifAccessor->gif, loaderInfo.cachedColor, Dali::AssumeAlignedCast<uint32_t*>(pixels), prop.w, xin, yin, frameInfo->transparent, x, y, w, h, true, 0u)))
           {
             DALI_LOG_ERROR("LOAD_ERROR_CORRUPT_FILE\n");
             return false;

@@ -26,7 +26,12 @@
 #include <dali/integration-api/string-utils.h>
 #include <dali/internal/system/tizen/tizen-dlog.h>
 #include <tizen.h>
+
+// Suppress warnings from widget base headers which are not part of Dali codebase
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #include <widget_base.hh>
+#pragma GCC diagnostic pop
 
 // INTERNAL INCLUDES
 #include <dali/internal/adaptor/common/adaptor-impl.h>

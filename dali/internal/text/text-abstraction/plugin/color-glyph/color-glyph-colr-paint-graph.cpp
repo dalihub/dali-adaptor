@@ -28,6 +28,8 @@
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-gradient.h>
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-outline.h>
 
+#include <dali/public-api/common/type-traits.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -498,7 +500,7 @@ bool DrawPaintsToOffscreen(OffscreenBuffer& target, std::vector<tvg::Paint*>& pa
     return false;
   }
 
-  if(canvas->target(reinterpret_cast<uint32_t*>(target.surface.buffer),
+  if(canvas->target(Dali::AssumeAlignedCast<uint32_t*>(target.surface.buffer),
                     target.surface.width,
                     target.surface.width,
                     target.surface.height,
@@ -855,7 +857,7 @@ tvg::Picture* WrapOffscreenPicture(const OffscreenBuffer& buffer)
     return nullptr;
   }
 
-  const uint32_t* pixels = reinterpret_cast<const uint32_t*>(buffer.surface.buffer);
+  const uint32_t* pixels = Dali::AssumeAlignedCast<const uint32_t*>(buffer.surface.buffer);
   if(picture->load(pixels,
                    buffer.surface.width,
                    buffer.surface.height,
