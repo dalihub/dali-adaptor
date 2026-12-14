@@ -36,7 +36,7 @@ namespace DALI_NAMESPACE
  *
  * Backends implement this alongside WebEngineContext. Discover it with dynamic_cast
  * from a live WebEngineContext; older plugins return null. The existing context
- * vtable is unchanged. Calls run on the DALi event thread. Boolean results report
+ * vtable is unchanged. Boolean results report
  * native acceptance unless a method explicitly documents dispatch-only success, not
  * asynchronous completion. Do not emulate success through
  * the legacy void methods or narrow double offsets to float.
@@ -308,8 +308,8 @@ public:
 
   /**
    * @brief Register callback for intercepting http request.
-   * @note This callback is not called on UI thread, so users should be cautious
-   * when accessing their data also used on UI thread.
+   * @note The callback is invoked on the engine IO thread, not on the DALi event thread.
+   * Synchronize data shared with the event thread.
    * No other than WebEngineRequestInterceptor API should be used in the callback.
    *
    * @param[in] callback

@@ -30,7 +30,7 @@ class WebEngineDirectRenderingConnection;
 }
 
 /**
- * Event-thread connection to adaptor-managed web engine output.
+ * Connection to adaptor-managed web engine output.
  * Attach GetRenderer() to one actor. Moving that actor between windows in the
  * same graphics share group is supported; simultaneous rendering to multiple
  * targets and persistent context-local GL objects are not supported.
@@ -45,7 +45,7 @@ public:
 
   Renderer GetRenderer() const;
 
-  /** Event-thread callbacks. Empty callbacks cancel subsequent notifications. */
+  /** Empty callbacks cancel subsequent notifications. */
   void SetCallbacks(std::function<void()> requestFrame, std::function<void()> frameSubmitted);
 
   /**
