@@ -208,10 +208,10 @@ CommandBufferImpl* CommandPool::NewCommandBuffer(bool isPrimary)
 
 void CommandPool::Reset(bool releaseResources)
 {
-  mGraphicsDevice->GetLogicalDevice()
-    .resetCommandPool(mCommandPool,
-                      releaseResources ? vk::CommandPoolResetFlagBits::eReleaseResources
-                                       : vk::CommandPoolResetFlags{});
+  VkAssert(mGraphicsDevice->GetLogicalDevice()
+             .resetCommandPool(mCommandPool,
+                               releaseResources ? vk::CommandPoolResetFlagBits::eReleaseResources
+                                                : vk::CommandPoolResetFlags{}));
 }
 
 bool CommandPool::ReleaseCommandBuffer(CommandBufferImpl& buffer)
