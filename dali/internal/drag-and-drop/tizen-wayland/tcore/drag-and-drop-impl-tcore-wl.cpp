@@ -29,7 +29,6 @@
 #include <dali/internal/drag-and-drop/common/drag-and-drop-factory.h>
 #include <dali/internal/window-system/common/window-impl.h>
 #include <dali/internal/window-system/common/window-system-impl.h>
-#include <dali/internal/window-system/tizen/tcore/tizen-core-wl-display-util.h>
 
 namespace DALI_NAMESPACE
 {
@@ -161,9 +160,10 @@ std::unique_ptr<DragAndDropFactory> GetDragAndDropFactory()
 
 DragAndDropTcoreWl::DragAndDropTcoreWl()
 {
-  // Acquire default display and associated event handle for registering listeners.
-  tizen_core_wl_display_h display = nullptr;
-  if(!TcoreWlAcquireDisplay(&display))
+  WindowSystem::AddTcoreDisplayObserver(*this);
+
+  tizen_core_wl_display_h display = WindowSystem::GetTcoreDisplay();
+  if(!display)
   {
     return;
   }
@@ -171,7 +171,6 @@ DragAndDropTcoreWl::DragAndDropTcoreWl()
   tizen_core_event_h event = nullptr;
   if(tizen_core_wl_display_get_event(display, &event) != TIZEN_CORE_WL_ERROR_NONE || !event)
   {
-    TcoreWlReleaseDisplay(display);
     return;
   }
 
@@ -211,44 +210,32 @@ DragAndDropTcoreWl::DragAndDropTcoreWl()
   }
 
   mEvent = event;
-  TcoreWlReleaseDisplay(display);
 }
 
 DragAndDropTcoreWl::~DragAndDropTcoreWl()
 {
-  if(mEvent)
+  WindowSystem::RemoveTcoreDisplayObserver(*this);
+  RemoveListeners();
+}
+
+void DragAndDropTcoreWl::OnTcoreDisplayDestroy()
+{
+  RemoveListeners();
+  mEvent = nullptr;
+}
+
+void DragAndDropTcoreWl::RemoveListeners()
+{
+  if(!mEvent)
   {
-    if(mSendHandler)
+    return;
+  }
+  for(tizen_core_wl_event_listener_h* handler : {&mSendHandler, &mSourceEndHandler, &mSourceDropHandler, &mReceiveHandler, &mMotionHandler, &mDropHandler, &mEnterHandler, &mLeaveHandler})
+  {
+    if(*handler)
     {
-      tizen_core_wl_event_remove_listener(mEvent, mSendHandler);
-    }
-    if(mSourceEndHandler)
-    {
-      tizen_core_wl_event_remove_listener(mEvent, mSourceEndHandler);
-    }
-    if(mSourceDropHandler)
-    {
-      tizen_core_wl_event_remove_listener(mEvent, mSourceDropHandler);
-    }
-    if(mReceiveHandler)
-    {
-      tizen_core_wl_event_remove_listener(mEvent, mReceiveHandler);
-    }
-    if(mMotionHandler)
-    {
-      tizen_core_wl_event_remove_listener(mEvent, mMotionHandler);
-    }
-    if(mDropHandler)
-    {
-      tizen_core_wl_event_remove_listener(mEvent, mDropHandler);
-    }
-    if(mEnterHandler)
-    {
-      tizen_core_wl_event_remove_listener(mEvent, mEnterHandler);
-    }
-    if(mLeaveHandler)
-    {
-      tizen_core_wl_event_remove_listener(mEvent, mLeaveHandler);
+      tizen_core_wl_event_remove_listener(mEvent, *handler);
+      *handler = nullptr;
     }
   }
 }

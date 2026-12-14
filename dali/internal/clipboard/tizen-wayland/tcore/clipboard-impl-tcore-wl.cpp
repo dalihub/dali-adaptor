@@ -33,7 +33,7 @@
 
 // INTERNAL INCLUDES
 #include <dali/internal/clipboard/common/clipboard-factory.h>
-#include <dali/internal/window-system/tizen/tcore/tizen-core-wl-display-util.h>
+#include <dali/internal/window-system/tizen/tcore/window-system-tcore-wl.h>
 
 namespace DALI_NAMESPACE
 {
@@ -53,10 +53,12 @@ static void TcoreEventDataSend(void* event_data, tizen_core_wl_event_type_e even
 static void TcoreEventOfferDataReady(void* event_data, tizen_core_wl_event_type_e event_type, void* user_data);
 static void TcoreEventSelectionOffer(void* event_data, tizen_core_wl_event_type_e event_type, void* user_data);
 
-struct Clipboard::Impl
+struct Clipboard::Impl : public WindowSystem::TcoreDisplayObserver
 {
   Impl()
   {
+    WindowSystem::AddTcoreDisplayObserver(*this);
+
     // Ensure display/seat/data are prepared so we can fetch the event handle.
     if(!EnsureDisplaySeatData())
     {
@@ -90,20 +92,42 @@ struct Clipboard::Impl
   }
   ~Impl()
   {
-    if(mEvent)
+    WindowSystem::RemoveTcoreDisplayObserver(*this);
+    RemoveListeners();
+  }
+
+  /**
+   * @copydoc WindowSystem::TcoreDisplayObserver::OnTcoreDisplayDestroy()
+   */
+  void OnTcoreDisplayDestroy() override
+  {
+    RemoveListeners();
+    mEvent   = nullptr;
+    mData    = nullptr;
+    mSeat    = nullptr;
+    mDisplay = nullptr;
+  }
+
+  void RemoveListeners()
+  {
+    if(!mEvent)
     {
-      if(mSendHandler)
-      {
-        tizen_core_wl_event_remove_listener(mEvent, mSendHandler);
-      }
-      if(mReceiveHandler)
-      {
-        tizen_core_wl_event_remove_listener(mEvent, mReceiveHandler);
-      }
-      if(mSelectionHanlder)
-      {
-        tizen_core_wl_event_remove_listener(mEvent, mSelectionHanlder);
-      }
+      return;
+    }
+    if(mSendHandler)
+    {
+      tizen_core_wl_event_remove_listener(mEvent, mSendHandler);
+      mSendHandler = nullptr;
+    }
+    if(mReceiveHandler)
+    {
+      tizen_core_wl_event_remove_listener(mEvent, mReceiveHandler);
+      mReceiveHandler = nullptr;
+    }
+    if(mSelectionHanlder)
+    {
+      tizen_core_wl_event_remove_listener(mEvent, mSelectionHanlder);
+      mSelectionHanlder = nullptr;
     }
   }
 
@@ -113,7 +137,8 @@ struct Clipboard::Impl
     {
       return true;
     }
-    if(!TcoreWlAcquireDisplay(&mDisplay))
+    mDisplay = WindowSystem::GetTcoreDisplay();
+    if(!mDisplay)
     {
       return false;
     }
