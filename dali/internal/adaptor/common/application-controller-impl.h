@@ -110,6 +110,11 @@ public:
   void PostResume();
 
   /**
+   * @copydoc Dali::ApplicationController::PreQuit()
+   */
+  void PreQuit();
+
+  /**
    * @copydoc Dali::ApplicationController::PreTerminate()
    */
   void PreTerminate();

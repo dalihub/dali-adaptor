@@ -72,6 +72,11 @@ void ThreadController::Stop()
   mThreadControllerInterface->Stop();
 }
 
+void ThreadController::StopRendering()
+{
+  mThreadControllerInterface->StopRendering();
+}
+
 void ThreadController::RequestUpdate()
 {
   mThreadControllerInterface->RequestUpdate();

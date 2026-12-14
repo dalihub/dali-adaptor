@@ -155,6 +155,8 @@ void Application::Quit()
     }
   }
 
+  mApplicationController->PreQuit();
+
   mFramework->Quit();
 
   // This will trigger OnTerminate(), below, after the main loop has completed.

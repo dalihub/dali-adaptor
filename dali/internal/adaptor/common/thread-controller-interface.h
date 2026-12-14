@@ -85,6 +85,12 @@ public:
   virtual void Stop() = 0;
 
   /**
+   * Stops rendering new frames permanently. The frame being rendered is finished.
+   * The thread keeps handling the surface replacement and deletion until Stop() is called.
+   */
+  virtual void StopRendering() = 0;
+
+  /**
    * Called by the adaptor when core requires another update
    */
   virtual void RequestUpdate() = 0;

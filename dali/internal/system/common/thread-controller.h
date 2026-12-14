@@ -88,6 +88,13 @@ public:
   void Stop();
 
   /**
+   * @brief Stops rendering new frames permanently. The frame being rendered is finished.
+   *
+   * @note Stop() should be called afterwards.
+   */
+  void StopRendering();
+
+  /**
    * @brief Called by the adaptor when core requires another update
    */
   void RequestUpdate();
