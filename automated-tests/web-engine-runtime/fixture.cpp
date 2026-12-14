@@ -29,7 +29,7 @@ std::vector<const char*> pointers{nullptr};
 bool started = false;
 int initializationCalls = 0;
 int profileReleases = 0;
-struct Profile { bool owned; };
+struct Profile { bool owned; bool incognito; };
 Dali::WebEngineArgumentsResult Store(uint32_t argc, const char* const* argv)
 {
   if(started)
@@ -71,11 +71,15 @@ bool Initialize()
 }
 void* Default()
 {
-  return new Profile{false};
+  return new Profile{false, false};
 }
-void* Create(bool, const char* path)
+void* Create(bool incognito, const char* path)
 {
-  return path ? new Profile{true} : nullptr;
+  if(!path || (incognito && std::getenv("TEST_NO_INCOGNITO")))
+  {
+    return nullptr;
+  }
+  return new Profile{true, incognito};
 }
 void Destroy(void* token)
 {
@@ -87,13 +91,18 @@ Dali::WebEngineContext* Context(void* token)
 {
   return std::getenv("TEST_TERMINATED") ? nullptr : reinterpret_cast<Dali::WebEngineContext*>(token);
 }
-Dali::WebEngineCookieManager* Cookies(void*)
+Dali::WebEngineCookieManager* Cookies(void* token)
 {
-  return nullptr;
+  return std::getenv("TEST_TERMINATED") ? nullptr : reinterpret_cast<Dali::WebEngineCookieManager*>(token);
 }
 bool View(Dali::WebEnginePlugin* plugin, void* token, uint32_t, uint32_t)
 {
-  return plugin && token && !std::getenv("TEST_VIEW_FAILURE");
+  if(!plugin || !token || std::getenv("TEST_VIEW_FAILURE"))
+  {
+    return false;
+  }
+  static_cast<Dali::RuntimeTestPlugin*>(plugin)->mIncognito = static_cast<Profile*>(token)->incognito;
+  return true;
 }
 Dali::WebEngineProfileApi api{1, sizeof(Dali::WebEngineProfileApi), Store, Read, Initialize,
   Default, Create, Destroy, Context, Cookies, View, nullptr};

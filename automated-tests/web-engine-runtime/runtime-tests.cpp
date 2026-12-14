@@ -265,6 +265,63 @@ int main(int argc, char** argv)
     defaultProfile.reset();
     assert(releases() == 1);
   }
+  else if(scenario == "legacy-create-incognito")
+  {
+    char program[] = "browser";
+    char incognito[] = "--incognito";
+    char* incognitoArguments[] = {program, incognito};
+    char* plainArguments[] = {program};
+    auto first = Dali::WebEngine::New(0);
+    assert(first);
+    first.Create(10, 10, 2, incognitoArguments);
+    assert(first.IsIncognito());
+    auto* context = Dali::WebEngine::GetContext(true);
+    auto* cookies = Dali::WebEngine::GetCookieManager(true);
+    assert(context && cookies);
+
+    // Legacy incognito views share one incognito profile.
+    auto second = Dali::WebEngine::New(0);
+    assert(second);
+    second.Create(10, 10, 2, incognitoArguments);
+    assert(second.IsIncognito());
+    assert(Dali::WebEngine::GetContext(true) == context);
+    assert(Dali::WebEngine::GetCookieManager(true) == cookies);
+
+    auto plain = Dali::WebEngine::New(0);
+    assert(plain);
+    plain.Create(10, 10, 1, plainArguments);
+    assert(!plain.IsIncognito());
+
+    // The incognito session ends with its last view.
+    first.Destroy();
+    assert(releases() == 0 && Dali::WebEngine::GetContext(true) == context);
+    second.Destroy();
+    assert(releases() == 1);
+    assert(!Dali::WebEngine::GetContext(true) && !Dali::WebEngine::GetCookieManager(true));
+
+    auto third = Dali::WebEngine::New(0);
+    assert(third);
+    third.Create(10, 10, 2, incognitoArguments);
+    assert(third.IsIncognito() && Dali::WebEngine::GetContext(true));
+    third.Destroy();
+    assert(releases() == 2);
+    assert(initCalls() == 1);
+  }
+  else if(scenario == "legacy-create-incognito-unsupported")
+  {
+    char program[] = "browser";
+    char incognito[] = "--incognito";
+    char* incognitoArguments[] = {program, incognito};
+    setenv("TEST_NO_INCOGNITO", "1", 1);
+    auto engine = Dali::WebEngine::New(0);
+    assert(engine);
+    engine.Create(10, 10, 2, incognitoArguments);
+    // Backends without incognito keep the legacy behavior of creating a regular view.
+    assert(!engine.IsIncognito());
+    assert(!Runtime::CreateView(engine, Runtime::GetDefaultProfile(), 10, 10));
+    assert(!Dali::WebEngine::GetContext(true));
+    assert(releases() == 0);
+  }
   else
   {
     return 1;
