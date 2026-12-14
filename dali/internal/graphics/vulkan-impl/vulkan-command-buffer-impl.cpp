@@ -121,7 +121,7 @@ void CommandBufferImpl::Reset()
   assert(mCommandBuffer && "Invalid command buffer!");
 
   DALI_LOG_INFO(gLogCmdBufferFilter, Debug::Verbose, "this:%p Reset vk-handle: %p\n", this, mCommandBuffer);
-  mCommandBuffer.reset(vk::CommandBufferResetFlagBits::eReleaseResources);
+  VkAssert(mCommandBuffer.reset(vk::CommandBufferResetFlagBits::eReleaseResources));
   mDeferredPipelineToBind = nullptr;
   mLastBoundPipeline      = VK_NULL_HANDLE;
   mDepthStencilState      = vk::PipelineDepthStencilStateCreateInfo();
