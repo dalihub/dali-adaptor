@@ -4879,30 +4879,23 @@ void WindowBaseTcoreWl::SetScreen(const std::string& screenName)
   if(mTcoreDisplay && mTcoreWindow)
   {
     DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "tizen_core_wl_display_get_screen_list");
-    if(tizen_core_wl_display_get_screen_list(mTcoreDisplay, &screenList, &count) == TIZEN_CORE_WL_ERROR_NONE && screenList && count > 0)
+    const int                                                listError = tizen_core_wl_display_get_screen_list(mTcoreDisplay, &screenList, &count);
+    std::unique_ptr<tizen_core_wl_screen_h, decltype(&free)> screenListGuard(screenList, &free);
+    if(listError == TIZEN_CORE_WL_ERROR_NONE && screenList && count > 0)
     {
       for(int i = 0; i < count; i++)
       {
-        char* tempScreenName = NULL;
-        if(tizen_core_wl_screen_get_name(screenList[i], &tempScreenName) == TIZEN_CORE_WL_ERROR_NONE)
+        char*                                  tempScreenName = NULL;
+        const int                              nameError      = tizen_core_wl_screen_get_name(screenList[i], &tempScreenName);
+        std::unique_ptr<char, decltype(&free)> nameGuard(tempScreenName, &free);
+        if(nameError == TIZEN_CORE_WL_ERROR_NONE && tempScreenName && screenName.compare(tempScreenName) == 0)
         {
-          if(tempScreenName && screenName.compare(tempScreenName) == 0)
-          {
-            DALI_LOG_RELEASE_INFO("Get tizen_core_wl_window_set_screen, tcore_window: [%p], screen name [%s]\n", mTcoreWindow, tempScreenName);
-            mScreen = screenList[i];
-            DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "tizen_core_wl_window_set_screen");
-            tizen_core_wl_window_set_screen(mTcoreWindow, mScreen);
-            break;
-          }
+          DALI_LOG_RELEASE_INFO("Get tizen_core_wl_window_set_screen, tcore_window: [%p], screen name [%s]\n", mTcoreWindow, tempScreenName);
+          mScreen = screenList[i];
+          DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "tizen_core_wl_window_set_screen");
+          tizen_core_wl_window_set_screen(mTcoreWindow, mScreen);
+          break;
         }
-        if(tempScreenName)
-        {
-          free(tempScreenName);
-        }
-      }
-      if(screenList)
-      {
-        free(screenList);
       }
     }
   }

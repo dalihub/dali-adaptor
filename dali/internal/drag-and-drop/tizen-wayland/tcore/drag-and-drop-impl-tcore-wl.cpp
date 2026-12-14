@@ -22,7 +22,9 @@
 #include <dali/devel-api/common/singleton-service.h>
 #include <dali/integration-api/debug.h>
 #include <unistd.h>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 // INTERNAL INCLUDES
@@ -41,6 +43,56 @@ namespace
 static constexpr Dali::TypeInfoId gSingletonTypeInfoId = DALI_TYPE_ID(Dali::DragAndDrop);
 
 static constexpr int32_t MAX_MIME_SIZE = 10;
+
+/**
+ * @brief Holds the mime types of a data offer and frees them when it goes out of scope.
+ */
+class MimeTypeList
+{
+public:
+  explicit MimeTypeList(tizen_core_wl_data_offer_h offer)
+  {
+    mValid = tizen_core_wl_data_get_mimes(offer, &mMimes, &mCount) == TIZEN_CORE_WL_ERROR_NONE && mMimes;
+  }
+
+  ~MimeTypeList()
+  {
+    if(mMimes)
+    {
+      for(int i = 0; i < mCount; ++i)
+      {
+        std::free(mMimes[i]);
+      }
+      std::free(mMimes);
+    }
+  }
+
+  MimeTypeList(const MimeTypeList&)            = delete;
+  MimeTypeList& operator=(const MimeTypeList&) = delete;
+
+  /// @return true if the mime types were retrieved.
+  explicit operator bool() const
+  {
+    return mValid;
+  }
+
+  /// @return The mime type array, Count() entries long.
+  char** Get() const
+  {
+    return mMimes;
+  }
+
+  /// @return The number of mime types.
+  int Count() const
+  {
+    return mCount;
+  }
+
+private:
+  char** mMimes{nullptr};
+  int    mCount{0};
+  bool   mValid{false};
+};
 } // namespace
 
 static bool IsIntersection(int px, int py, int tx, int ty, int tw, int th)
@@ -437,6 +489,7 @@ void DragAndDropTcoreWl::SendData(void* event)
   {
     return;
   }
+  std::unique_ptr<char, decltype(&std::free)> typeGuard(typeStr, &std::free);
   if(tizen_core_wl_event_data_source_send_get_fd(ev, &fd) != TIZEN_CORE_WL_ERROR_NONE || fd < 0)
   {
     return;
@@ -675,15 +728,17 @@ bool DragAndDropTcoreWl::CalculateDragEvent(void* event)
     return true;
   }
 
-  char** mimetypes = nullptr;
-  int    types_num = 0;
-  if(tizen_core_wl_data_get_mimes(offer, &mimetypes, &types_num) != TIZEN_CORE_WL_ERROR_NONE || !mimetypes)
+  MimeTypeList mimeTypeList(offer);
+  if(!mimeTypeList)
   {
     DragEventBuilder dragEvent;
     ProcessDragEventsForTargets(event, dragEvent, nullptr, 0);
     ProcessDragEventsForWindowTargets(event, dragEvent, nullptr, 0);
     return true;
   }
+
+  char** mimetypes = mimeTypeList.Get();
+  int    types_num = mimeTypeList.Count();
 
   unsigned int mimeCount = static_cast<unsigned int>(types_num);
   if(mimeCount > MAX_MIME_SIZE)
@@ -825,12 +880,14 @@ bool DragAndDropTcoreWl::CalculateViewRegion(void* event)
     return false;
   }
 
-  char** mimetypes = nullptr;
-  int    types_num = 0;
-  if(tizen_core_wl_data_get_mimes(offer, &mimetypes, &types_num) != TIZEN_CORE_WL_ERROR_NONE || !mimetypes)
+  MimeTypeList mimeTypeList(offer);
+  if(!mimeTypeList)
   {
     return false;
   }
+
+  char** mimetypes = mimeTypeList.Get();
+  int    types_num = mimeTypeList.Count();
 
   bool ok = ProcessDropEventsForTargets(event, mimetypes, types_num) || ProcessDropEventsForWindowTargets(event, mimetypes, types_num);
   return ok;
