@@ -41,7 +41,6 @@
 #include <cerrno>
 #include <chrono>
 #include <memory>
-#include <optional>
 #include <type_traits>
 #include <vector>
 
@@ -60,7 +59,7 @@
 #include <dali/internal/window-system/common/window-impl.h>
 #include <dali/internal/window-system/common/window-render-surface.h>
 #include <dali/internal/window-system/common/window-system-impl.h>
-#include <dali/internal/window-system/tizen/tcore/tizen-core-wl-display-util.h>
+#include <dali/internal/window-system/tizen/tcore/window-system-tcore-wl.h>
 
 using Dali::Integration::ToDaliString;
 using Dali::Integration::ToStdString;
@@ -925,7 +924,6 @@ WindowBaseTcoreWl::WindowBaseTcoreWl(Dali::PositionSize positionSize, Any surfac
   mMoveResizeSerial(0),
   mVisible(true),
   mOwnSurface(false),
-  mOwnDisplay(false),
   mIsFrontBufferRendering(false),
   mIsIMEWindowInitialized(false),
   mIsBottom(false),
@@ -939,7 +937,7 @@ WindowBaseTcoreWl::WindowBaseTcoreWl(Dali::PositionSize positionSize, Any surfac
 {
   // A destructor does not run for an object whose constructor throws. Until
   // Initialize() has returned, this guard releases whatever it acquired so far
-  // (the shared display reference, the native window, the event listeners).
+  // (the native window, the event listeners).
   struct ConstructionGuard
   {
     explicit ConstructionGuard(WindowBaseTcoreWl& windowBase)
@@ -980,6 +978,26 @@ void WindowBaseTcoreWl::Finalize()
   vconf_ignore_key_changed(DALI_VCONFKEY_SETAPPL_ACCESSIBILITY_FONT_NAME, VconfNotifyFontNameChanged);
 #endif
 
+  // If the window system has already shut down, OnTcoreDisplayDestroy() released everything
+  // then and nothing is left to do below.
+  WindowSystem::RemoveTcoreDisplayObserver(*this);
+  ReleaseNativeResources();
+
+  DALI_LOG_RELEASE_INFO("cleanup done\n");
+}
+
+void WindowBaseTcoreWl::OnTcoreDisplayDestroy()
+{
+  // This window is still alive at WindowSystem::Shutdown(), e.g. because the application holds
+  // its handle. Everything is released now, while the display is alive: tizen-core-wl needs a
+  // window to be destroyed before its display is disconnected, and the event object may outlive
+  // the display (every display handle of the process shares it), so no listener may stay on it.
+  DALI_LOG_RELEASE_INFO("WindowSystem is shutting down; window %p releases its native resources now\n", static_cast<void*>(mTcoreWindow));
+  ReleaseNativeResources();
+}
+
+void WindowBaseTcoreWl::ReleaseNativeResources()
+{
   if(mTcoreEvent)
   {
     for(auto& listener : mTcoreEventListeners)
@@ -988,6 +1006,7 @@ void WindowBaseTcoreWl::Finalize()
     }
   }
   mTcoreEventListeners.clear();
+  mTcoreEvent = nullptr;
 
   if(mWlInputPanel)
   {
@@ -1046,30 +1065,15 @@ void WindowBaseTcoreWl::Finalize()
         DALI_LOG_RELEASE_INFO("skip tizen_core_wl_window_destroy: display is null\n");
       }
       mTcoreWindow = nullptr;
+      mWlSurface   = nullptr; // it was the surface of the window destroyed above
     }
   }
 
-  if(mTcoreDisplay)
-  {
-    if(mOwnDisplay)
-    {
-      // We hold a reference on the process-wide display taken through
-      // TcoreWlAcquireDisplay(). Drop it; the display is disconnected and
-      // destroyed only when the last window / user releases it.
-      DALI_LOG_RELEASE_INFO("TcoreWlReleaseDisplay %p\n",
-                            static_cast<void*>(mTcoreDisplay));
-      ReleaseOwnedDisplay();
-    }
-    else
-    {
-      // External surface case: the display was obtained from
-      // tizen_core_wl_window_get_display(); ownership belongs to the
-      // caller, so just drop our pointer.
-      mTcoreDisplay = nullptr;
-    }
-  }
-
-  DALI_LOG_RELEASE_INFO("cleanup done\n");
+  // The rest was only borrowed from the display.
+  mWlInputPanelSurface = nullptr;
+  mScreen              = nullptr;
+  mDisplay             = nullptr;
+  mTcoreDisplay        = nullptr;
 }
 
 void WindowBaseTcoreWl::Initialize(PositionSize positionSize, Any surface, bool isTransparent)
@@ -3978,36 +3982,26 @@ void WindowBaseTcoreWl::SetTransparency(bool transparent)
   }
 }
 
-void WindowBaseTcoreWl::ReleaseOwnedDisplay()
-{
-  if(mOwnDisplay && mTcoreDisplay)
-  {
-    TcoreWlReleaseDisplay(mTcoreDisplay);
-  }
-  mOwnDisplay   = false;
-  mTcoreDisplay = nullptr;
-}
-
 void WindowBaseTcoreWl::CreateInternalWindow(PositionSize positionSize)
 {
   DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "");
 
-  // The display reference and the native window are held by local guards and
-  // given to the members only when every step below has succeeded, so a failure
-  // in the middle (DALI_ASSERT_ALWAYS throws) leaves nothing behind.
+  // The native window is held by a local guard and given to the member only when
+  // every step below has succeeded, so a failure in the middle (DALI_ASSERT_ALWAYS
+  // throws) leaves nothing behind.
 
-  // 1) Take a reference on the process-wide Tizen Core WL display. It is created
-  //    and connected only once, however many windows are created.
-  TcoreWlDisplayReference display;
+  // 1) Get the Tizen Core WL display owned by the window system. There is one
+  //    display for the process, however many windows are created.
+  tizen_core_wl_display_h display = WindowSystem::GetTcoreDisplay();
   if(!display)
   {
-    DALI_LOG_ERROR("Failed to acquire Tizen Core WL display\n");
-    DALI_ASSERT_ALWAYS(0 && "Failed to acquire Tizen Core WL display");
+    DALI_LOG_ERROR("Failed to get Tizen Core WL display\n");
+    DALI_ASSERT_ALWAYS(0 && "Failed to get Tizen Core WL display");
   }
 
   // 2) Create window via Tizen Core WL
   tizen_core_wl_window_h createdWindow = nullptr;
-  int                    wlError       = tizen_core_wl_create_window(display.Get(), nullptr, positionSize.x, positionSize.y, positionSize.width, positionSize.height, &createdWindow);
+  int                    wlError       = tizen_core_wl_create_window(display, nullptr, positionSize.x, positionSize.y, positionSize.width, positionSize.height, &createdWindow);
   // tizen_core_wl_window_h is a pointer to an opaque struct; the guard destroys the window unless it is released below.
   std::unique_ptr<std::remove_pointer<tizen_core_wl_window_h>::type, decltype(&tizen_core_wl_window_destroy)> window(createdWindow, &tizen_core_wl_window_destroy);
   if(wlError != TIZEN_CORE_WL_ERROR_NONE || !window)
@@ -4034,11 +4028,12 @@ void WindowBaseTcoreWl::CreateInternalWindow(PositionSize positionSize)
     DALI_ASSERT_ALWAYS(0 && "Failed to get wl_surface from Tizen Core WL window");
   }
 
-  // 4) Everything succeeded: the members own the display reference and the window from here.
-  mTcoreDisplay = display.Release();
-  mOwnDisplay   = true;
+  // 4) Everything succeeded: the member owns the window from here. The display stays with the
+  //    window system, which tells this window before the display is destroyed.
+  mTcoreDisplay = display;
   mTcoreWindow  = window.release();
   mWlSurface    = surface;
+  WindowSystem::AddTcoreDisplayObserver(*this);
 }
 
 void WindowBaseTcoreWl::SetParent(WindowBase* parentWinBase, bool belowParent)
@@ -4145,20 +4140,20 @@ void WindowBaseTcoreWl::InitializeIme()
     return;
   }
 
-  // A window without a display takes a reference on the shared one here. The
-  // reference is held by a guard and handed to the members only when every step
-  // below has succeeded, so each early return gives it back.
-  tizen_core_wl_display_h                display = mTcoreDisplay;
-  std::optional<TcoreWlDisplayReference> acquiredDisplay;
+  // A window created on an external surface may have no display; use the one
+  // owned by the window system and observe it like an own-surface window does,
+  // so that whatever is bound below is released before that display is destroyed.
+  tizen_core_wl_display_h display = mTcoreDisplay;
   if(!display)
   {
-    acquiredDisplay.emplace();
-    if(!*acquiredDisplay)
+    display = WindowSystem::GetTcoreDisplay();
+    if(!display)
     {
-      DALI_LOG_ERROR("fail to acquire tizen core wl display\n");
+      DALI_LOG_ERROR("fail to get tizen core wl display\n");
       return;
     }
-    display = acquiredDisplay->Get();
+    mTcoreDisplay = display;
+    WindowSystem::AddTcoreDisplayObserver(*this);
   }
 
   if(tizen_core_wl_window_private_get_wl_surface(mTcoreWindow, &mWlSurface) != TIZEN_CORE_WL_ERROR_NONE || !mWlSurface)
@@ -4201,13 +4196,6 @@ void WindowBaseTcoreWl::InitializeIme()
 
   // Set input panel to bottom center position
   zwp_input_panel_surface_v1_set_toplevel(mWlInputPanelSurface, mWlOutput, ZWP_INPUT_PANEL_SURFACE_V1_POSITION_CENTER_BOTTOM);
-
-  // Everything succeeded: the members own the reference taken above from here.
-  if(acquiredDisplay)
-  {
-    mTcoreDisplay = acquiredDisplay->Release();
-    mOwnDisplay   = true;
-  }
 
   mIsIMEWindowInitialized = true;
 }
@@ -4891,30 +4879,23 @@ void WindowBaseTcoreWl::SetScreen(const std::string& screenName)
   if(mTcoreDisplay && mTcoreWindow)
   {
     DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "tizen_core_wl_display_get_screen_list");
-    if(tizen_core_wl_display_get_screen_list(mTcoreDisplay, &screenList, &count) == TIZEN_CORE_WL_ERROR_NONE && screenList && count > 0)
+    const int                                                listError = tizen_core_wl_display_get_screen_list(mTcoreDisplay, &screenList, &count);
+    std::unique_ptr<tizen_core_wl_screen_h, decltype(&free)> screenListGuard(screenList, &free);
+    if(listError == TIZEN_CORE_WL_ERROR_NONE && screenList && count > 0)
     {
       for(int i = 0; i < count; i++)
       {
-        char* tempScreenName = NULL;
-        if(tizen_core_wl_screen_get_name(screenList[i], &tempScreenName) == TIZEN_CORE_WL_ERROR_NONE)
+        char*                                  tempScreenName = NULL;
+        const int                              nameError      = tizen_core_wl_screen_get_name(screenList[i], &tempScreenName);
+        std::unique_ptr<char, decltype(&free)> nameGuard(tempScreenName, &free);
+        if(nameError == TIZEN_CORE_WL_ERROR_NONE && tempScreenName && screenName.compare(tempScreenName) == 0)
         {
-          if(tempScreenName && screenName.compare(tempScreenName) == 0)
-          {
-            DALI_LOG_RELEASE_INFO("Get tizen_core_wl_window_set_screen, tcore_window: [%p], screen name [%s]\n", mTcoreWindow, tempScreenName);
-            mScreen = screenList[i];
-            DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "tizen_core_wl_window_set_screen");
-            tizen_core_wl_window_set_screen(mTcoreWindow, mScreen);
-            break;
-          }
+          DALI_LOG_RELEASE_INFO("Get tizen_core_wl_window_set_screen, tcore_window: [%p], screen name [%s]\n", mTcoreWindow, tempScreenName);
+          mScreen = screenList[i];
+          DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "tizen_core_wl_window_set_screen");
+          tizen_core_wl_window_set_screen(mTcoreWindow, mScreen);
+          break;
         }
-        if(tempScreenName)
-        {
-          free(tempScreenName);
-        }
-      }
-      if(screenList)
-      {
-        free(screenList);
       }
     }
   }

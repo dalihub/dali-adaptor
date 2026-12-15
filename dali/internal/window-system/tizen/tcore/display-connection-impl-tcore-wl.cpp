@@ -29,7 +29,7 @@
 
 // INTERNAL INCLUDES
 #include <dali/internal/window-system/tizen/display-connection-native-types.h>
-#include <dali/internal/window-system/tizen/tcore/tizen-core-wl-display-util.h>
+#include <dali/internal/window-system/tizen/tcore/window-system-tcore-wl.h>
 
 namespace DALI_NAMESPACE::Internal::Adaptor
 {
@@ -190,8 +190,8 @@ void DisplayConnectionTcoreWl::SetSurfaceType(Integration::RenderSurfaceInterfac
   }
   else
   {
-    tizen_core_wl_display_h display = nullptr;
-    if(TcoreWlAcquireDisplay(&display))
+    tizen_core_wl_display_h display = WindowSystem::GetTcoreDisplay();
+    if(display)
     {
       struct wl_display* wl = nullptr;
       if(tizen_core_wl_display_private_get_wl_display(display, &wl) == TIZEN_CORE_WL_ERROR_NONE)
@@ -202,7 +202,6 @@ void DisplayConnectionTcoreWl::SetSurfaceType(Integration::RenderSurfaceInterfac
       {
         DALI_LOG_ERROR("tizen_core_wl_display_private_get_wl_display failed\n");
       }
-      TcoreWlReleaseDisplay(display);
     }
   }
 }

@@ -27,13 +27,15 @@
 #include <tizen_core_wl.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <map>
+#include <memory>
 #include <vector>
 
 // INTERNAL INCLUDES
 #include <dali/internal/clipboard/common/clipboard-factory.h>
-#include <dali/internal/window-system/tizen/tcore/tizen-core-wl-display-util.h>
+#include <dali/internal/window-system/tizen/tcore/window-system-tcore-wl.h>
 
 namespace DALI_NAMESPACE
 {
@@ -47,16 +49,68 @@ static constexpr Dali::TypeInfoId gSingletonTypeInfoId = DALI_TYPE_ID(Dali::Clip
 
 const char*    DALI_CLIPBOARD_MULTI_SELECTION_TIMEOUT("DALI_CLIPBOARD_MULTI_SELECTION_TIMEOUT");
 const uint32_t DEFAULT_MULTI_SELECTION_TIMEOUT = 500u;
+
+/**
+ * @brief Holds the mime types of a data offer and frees them when it goes out of scope.
+ */
+class MimeTypeList
+{
+public:
+  explicit MimeTypeList(tizen_core_wl_data_offer_h offer)
+  {
+    mValid = tizen_core_wl_data_get_mimes(offer, &mMimes, &mCount) == TIZEN_CORE_WL_ERROR_NONE && mMimes;
+  }
+
+  ~MimeTypeList()
+  {
+    if(mMimes)
+    {
+      for(int i = 0; i < mCount; ++i)
+      {
+        std::free(mMimes[i]);
+      }
+      std::free(mMimes);
+    }
+  }
+
+  MimeTypeList(const MimeTypeList&)            = delete;
+  MimeTypeList& operator=(const MimeTypeList&) = delete;
+
+  /// @return true if the mime types were retrieved.
+  explicit operator bool() const
+  {
+    return mValid;
+  }
+
+  /// @return The mime type array, Count() entries long.
+  char** Get() const
+  {
+    return mMimes;
+  }
+
+  /// @return The number of mime types.
+  int Count() const
+  {
+    return mCount;
+  }
+
+private:
+  char** mMimes{nullptr};
+  int    mCount{0};
+  bool   mValid{false};
+};
 } // namespace
 
 static void TcoreEventDataSend(void* event_data, tizen_core_wl_event_type_e event_type, void* user_data);
 static void TcoreEventOfferDataReady(void* event_data, tizen_core_wl_event_type_e event_type, void* user_data);
 static void TcoreEventSelectionOffer(void* event_data, tizen_core_wl_event_type_e event_type, void* user_data);
 
-struct Clipboard::Impl
+struct Clipboard::Impl : public WindowSystem::TcoreDisplayObserver
 {
   Impl()
   {
+    WindowSystem::AddTcoreDisplayObserver(*this);
+
     // Ensure display/seat/data are prepared so we can fetch the event handle.
     if(!EnsureDisplaySeatData())
     {
@@ -90,20 +144,42 @@ struct Clipboard::Impl
   }
   ~Impl()
   {
-    if(mEvent)
+    WindowSystem::RemoveTcoreDisplayObserver(*this);
+    RemoveListeners();
+  }
+
+  /**
+   * @copydoc WindowSystem::TcoreDisplayObserver::OnTcoreDisplayDestroy()
+   */
+  void OnTcoreDisplayDestroy() override
+  {
+    RemoveListeners();
+    mEvent   = nullptr;
+    mData    = nullptr;
+    mSeat    = nullptr;
+    mDisplay = nullptr;
+  }
+
+  void RemoveListeners()
+  {
+    if(!mEvent)
     {
-      if(mSendHandler)
-      {
-        tizen_core_wl_event_remove_listener(mEvent, mSendHandler);
-      }
-      if(mReceiveHandler)
-      {
-        tizen_core_wl_event_remove_listener(mEvent, mReceiveHandler);
-      }
-      if(mSelectionHanlder)
-      {
-        tizen_core_wl_event_remove_listener(mEvent, mSelectionHanlder);
-      }
+      return;
+    }
+    if(mSendHandler)
+    {
+      tizen_core_wl_event_remove_listener(mEvent, mSendHandler);
+      mSendHandler = nullptr;
+    }
+    if(mReceiveHandler)
+    {
+      tizen_core_wl_event_remove_listener(mEvent, mReceiveHandler);
+      mReceiveHandler = nullptr;
+    }
+    if(mSelectionHanlder)
+    {
+      tizen_core_wl_event_remove_listener(mEvent, mSelectionHanlder);
+      mSelectionHanlder = nullptr;
     }
   }
 
@@ -113,7 +189,8 @@ struct Clipboard::Impl
     {
       return true;
     }
-    if(!TcoreWlAcquireDisplay(&mDisplay))
+    mDisplay = WindowSystem::GetTcoreDisplay();
+    if(!mDisplay)
     {
       return false;
     }
@@ -142,12 +219,14 @@ struct Clipboard::Impl
       return false;
     }
 
-    char** mimetypes = nullptr;
-    int    types_num = 0;
-    if(tizen_core_wl_data_get_mimes(offer, &mimetypes, &types_num) != TIZEN_CORE_WL_ERROR_NONE || !mimetypes)
+    MimeTypeList mimeTypeList(offer);
+    if(!mimeTypeList)
     {
       return false;
     }
+
+    char** mimetypes = mimeTypeList.Get();
+    int    types_num = mimeTypeList.Count();
 
     for(int i = 0; i < types_num; ++i)
     {
@@ -263,12 +342,14 @@ struct Clipboard::Impl
       return 0u;
     }
 
-    char** mimetypes = nullptr;
-    int    types_num = 0;
-    if(tizen_core_wl_data_get_mimes(offer, &mimetypes, &types_num) != TIZEN_CORE_WL_ERROR_NONE || !mimetypes)
+    MimeTypeList mimeTypeList(offer);
+    if(!mimeTypeList)
     {
       return 0u;
     }
+
+    char** mimetypes = mimeTypeList.Get();
+    int    types_num = mimeTypeList.Count();
 
     const char* selectedType = nullptr;
     for(int i = 0; i < types_num && !selectedType; ++i)
@@ -325,6 +406,7 @@ struct Clipboard::Impl
     {
       return;
     }
+    std::unique_ptr<char, decltype(&std::free)> typeGuard(typeStr, &std::free);
     if(tizen_core_wl_event_data_source_send_get_fd(ev, &fd) != TIZEN_CORE_WL_ERROR_NONE || fd < 0)
     {
       return;

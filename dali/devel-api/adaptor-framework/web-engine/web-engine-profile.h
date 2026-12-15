@@ -76,6 +76,11 @@ class DALI_ADAPTOR_API WebEngineRuntime
 public:
   static bool SelectType(int32_t type);
   static bool HasInitializationStarted();
+  /** Loads the selected backend if needed. False if not ready or unsupported. */
+  static bool IsReady();
+  /** Loads the selected backend if needed. False on timeout or if unsupported. */
+  static bool WaitForReady(uint32_t timeoutMs);
+  static void SetWebSdiEnabled(bool enabled);
   static WebEngineArgumentsResult SetArguments(uint32_t argc, char** argv);
   static WebEngineProfilePtr GetDefaultProfile();
   static WebEngineProfilePtr CreateProfile(bool incognito, const char* bundlePath);

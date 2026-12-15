@@ -741,7 +741,15 @@ private:
    * @return Whether the initialization succeed or not.
    */
   bool Initialize();
-  bool PrepareInitialization();
+
+  /**
+   * @brief Checks the engine and starts the runtime, applying legacy arguments when eligible.
+   * @param[in] legacyArgumentCount Number of startup arguments supplied by the legacy Create() overload
+   * @param[in] legacyArguments Legacy startup argument array, or nullptr if no arguments were supplied
+   * @return Whether the runtime is ready for view creation
+   */
+  bool PrepareInitialization(uint32_t legacyArgumentCount = 0, const char* const* legacyArguments = nullptr);
+
   Dali::WebEngineDirectRenderingConnection ConnectDirectRendering(Dali::WebEngineDirectRenderingSessionPtr session);
 
 private:

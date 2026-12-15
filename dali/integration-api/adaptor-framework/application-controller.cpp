@@ -74,6 +74,11 @@ void ApplicationController::PostResume()
   Internal::Adaptor::GetImplementation(*this).PostResume();
 }
 
+void ApplicationController::PreQuit()
+{
+  Internal::Adaptor::GetImplementation(*this).PreQuit();
+}
+
 void ApplicationController::PreTerminate()
 {
   Internal::Adaptor::GetImplementation(*this).PreTerminate();

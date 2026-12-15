@@ -349,6 +349,10 @@ void Adaptor::Start()
 
   SetupSystemInformation();
   Locale::EnsureLocale();
+
+  // Set the first application language as the default language of Core; it is stored without notifying actors.
+  mCore->SetDefaultLanguage(Dali::Integration::ToDaliStringView(Locale::GetLocaleName()));
+
   TextAbstraction::Internal::UpdateShapingLanguage();
 
   // Start the callback manager
@@ -489,6 +493,12 @@ void Adaptor::Pause()
 // Dali::Internal::Adaptor::Adaptor::Resume
 void Adaptor::Resume()
 {
+  if(mRenderingStopped)
+  {
+    DALI_LOG_RELEASE_INFO("Adaptor::Resume: Not resumed. Rendering is stopped [%d]\n", mState);
+    return;
+  }
+
   // Only resume the adaptor if we are in the suspended state.
   if(PAUSED == mState)
   {
@@ -1238,6 +1248,12 @@ void Adaptor::RequestProcessEventsAndUpdate()
 
 void Adaptor::OnWindowShown()
 {
+  if(mRenderingStopped)
+  {
+    DALI_LOG_RELEASE_INFO("Adaptor::OnWindowShown: Rendering is stopped [%d]\n", mState);
+    return;
+  }
+
   if(PAUSED_WHILE_HIDDEN == mState)
   {
     // Adaptor can now be resumed
@@ -1350,7 +1366,8 @@ void Adaptor::NotifySceneCreated()
   // call shows the native window again, which sends the window's policy state to the window
   // manager again and can undo what the window manager applied in the meantime (e.g. the focus
   // skip it sets on a taskbar).
-  if(!mWindows.empty())
+  // The window is not shown either once the rendering is stopped, since nothing is rendered to it.
+  if(!mRenderingStopped && !mWindows.empty())
   {
     // mWindows holds scene holders that are not windows, so downcast first.
     auto* defaultWindow = dynamic_cast<Dali::Internal::Adaptor::Window*>(mWindows.front());
@@ -1391,6 +1408,18 @@ void Adaptor::NotifySceneCreated()
     mState = PAUSED_WHILE_HIDDEN;
 
     DALI_LOG_RELEASE_INFO("Adaptor::NotifySceneCreated: Adaptor is paused\n");
+  }
+}
+
+void Adaptor::StopRendering()
+{
+  if(!mRenderingStopped)
+  {
+    mRenderingStopped = true;
+
+    mThreadController->StopRendering();
+
+    DALI_LOG_RELEASE_INFO("Adaptor::StopRendering [%d]\n", mState);
   }
 }
 
@@ -1582,6 +1611,10 @@ void Adaptor::UpdateLocale(const std::string& locale)
 
   SetRootLayoutDirection(locale);
   LocaleChangedSignal().Emit(locale);
+
+  // After the bindings have been refreshed by LocaleChangedSignal, so that the text set by
+  // the LanguageChangedSignal callbacks of actors is the final text.
+  mCore->SetDefaultLanguage(Dali::Integration::ToDaliStringView(Locale::GetLocaleName()));
 }
 
 Adaptor::Adaptor(Dali::Integration::SceneHolder window, Dali::Adaptor& adaptor, Dali::Integration::RenderSurfaceInterface* surface, EnvironmentOptions* environmentOptions, ThreadMode threadMode)
@@ -1600,6 +1633,7 @@ Adaptor::Adaptor(Dali::Integration::SceneHolder window, Dali::Adaptor& adaptor, 
   mCallbackManager(nullptr),
   mNotificationOnIdleInstalled(false),
   mRequiredIdleRepeat(false),
+  mRenderingStopped(false),
   mNotificationTrigger(nullptr),
   mDaliFeedbackPlugin(),
   mFeedbackController(nullptr),

@@ -42,7 +42,7 @@
 
 Name:       dali3-adaptor
 Summary:    The DALi Tizen Adaptor
-Version:    3.0.3
+Version:    3.0.4
 Release:    1
 Group:      System/Libraries
 License:    Apache-2.0 and BSD-3-Clause and MIT and CC0-1.0 and Unlicense and Zlib
@@ -87,6 +87,9 @@ Requires:       glslang
 %endif
 
 BuildRequires:  pkgconfig(libtzplatform-config)
+%if "%{?_toolchain}" == "clang"
+BuildRequires:  pkgconfig(tizen-extension-client)
+%endif
 
 # if 'mv_prj' is defined, this build targets the robot profile.
 %if "%{mv_prj}" != "1"
@@ -418,12 +421,12 @@ cmake_flags="$cmake_flags -DENABLE_WARNING_TO_ERROR=OFF"
 
 # Use this conditional when Tizen version is 11.x or greater
 %if 0%{?tizen_version_major} >= 11
-CXXFLAGS+=" -DOVER_TIZEN_VERSION_11"
+CXXFLAGS="$CXXFLAGS -DOVER_TIZEN_VERSION_11"
 %endif
 
 # Use this conditional when Tizen version is 10.1 or greater
 %if ( 0%{?tizen_version_major} == 10 && 0%{?tizen_version_minor} >= 1 ) || 0%{?tizen_version_major} >= 11
-CXXFLAGS+=" -DOVER_TIZEN_VERSION_10_1"
+CXXFLAGS="$CXXFLAGS -DOVER_TIZEN_VERSION_10_1"
 %endif
 
 %if "%{vd_asan}" == "1" || "%{asan}" == "1"

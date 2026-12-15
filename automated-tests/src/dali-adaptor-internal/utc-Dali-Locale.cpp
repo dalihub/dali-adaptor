@@ -25,6 +25,18 @@
 
 namespace
 {
+#if defined(__cpp_char8_t) && (__cpp_char8_t >= 201811L)
+inline const char* u8s(const char8_t* text)
+{
+  return reinterpret_cast<const char*>(text);
+}
+#else
+inline const char* u8s(const char* text)
+{
+  return text;
+}
+#endif
+
 struct LocaleRestore
 {
   LocaleRestore()
@@ -87,7 +99,7 @@ int UtcDaliLocaleLegacyParsing(void)
 int UtcDaliLocaleEnsureInitialization(void)
 {
   LocaleRestore restore;
-  const char* current = setlocale(LC_MESSAGES, NULL);
+  const char*   current = setlocale(LC_MESSAGES, NULL);
   DALI_TEST_CHECK(current);
   const std::string processLocale(current);
 
@@ -112,12 +124,12 @@ int UtcDaliLocaleCopiedValueLifetime(void)
 {
   LocaleRestore restore;
   Dali::TextAbstraction::SetLocale("ko_KR.UTF-8");
-  const std::string saved(Dali::TextAbstraction::GetLocaleFull());
+  const std::string  saved(Dali::TextAbstraction::GetLocaleFull());
   const std::string& current = Dali::TextAbstraction::GetLocaleFull();
-  const std::string savedName(Dali::Integration::LocaleContext::GetLocaleName());
-  const std::string savedLanguage(Dali::Integration::LocaleContext::GetLanguageCode());
-  const auto& currentName = Dali::Integration::LocaleContext::GetLocaleName();
-  const auto& currentLanguage = Dali::Integration::LocaleContext::GetLanguageCode();
+  const std::string  savedName(Dali::Integration::LocaleContext::GetLocaleName());
+  const std::string  savedLanguage(Dali::Integration::LocaleContext::GetLanguageCode());
+  const auto&        currentName     = Dali::Integration::LocaleContext::GetLocaleName();
+  const auto&        currentLanguage = Dali::Integration::LocaleContext::GetLanguageCode();
   Dali::TextAbstraction::SetLocale("en_US");
   DALI_TEST_EQUALS(saved, std::string("ko_KR"), TEST_LOCATION);
   DALI_TEST_EQUALS(current, std::string("en_US"), TEST_LOCATION);
@@ -137,24 +149,64 @@ int UtcDaliExplicitLanguageDirection(void)
   struct Case
   {
     const char* language;
-    bool rtl;
+    bool        rtl;
   };
   const Case cases[] = {
-    {"ar-sa", true}, {"he-il", true}, {"fa-ir", true}, {"ur-pk", true},
-    {"az-latn", false}, {"az-arab", true}, {"ku-latn", false}, {"ku-arab", true},
-    {"ar-latn", false}, {"en-us", false}, {"ko-kr", false}, {"und-hebr", true},
-    {"zh-cmn-arab", true}, {"ar-u-nu-latn", true}, {"en-x-arab", false},
-    {"ar-419", true}, {"ar-1234", true}, {"ar-zzzz", false},
-    {"AR_sa.UTF-8@latin", true}, {"ar_Latn_SA.UTF-8", false},
-    {"ara", true}, {"ck", true}, {"ckb", true}, {"syr", true}, {"nqo", true},
-    {"iw", true}, {"ji", true}, {"per", true}, {"pnb", true}, {"ff-Adlm", true},
-    {"ks", false}, {"kas", false}, {"sd", false}, {"snd", false},
-    {"ks-Arab", true}, {"snd-Arab", true}, {"sd-IN", false},
-    {"ug", true}, {"uig", true}, {"ug_KZ.UTF-8", false}, {"UIG_mn", false},
-    {"ug-Arab-KZ", true}, {"mey", true}, {"mey_SN", false}, {"mey-Arab-SN", true},
-    {"en-US-arab", false}, {"en-123-arab", false}, {"en-abc-def-ghi-Arab", true},
-    {"en-abc-def-ghi-jkl-Arab", false}, {"ar!", false}, {"123", false},
-    {"arn", false}, {"zz", false}, {"x-arab", false}, {"", false},
+    {"ar-sa", true},
+    {"he-il", true},
+    {"fa-ir", true},
+    {"ur-pk", true},
+    {"az-latn", false},
+    {"az-arab", true},
+    {"ku-latn", false},
+    {"ku-arab", true},
+    {"ar-latn", false},
+    {"en-us", false},
+    {"ko-kr", false},
+    {"und-hebr", true},
+    {"zh-cmn-arab", true},
+    {"ar-u-nu-latn", true},
+    {"en-x-arab", false},
+    {"ar-419", true},
+    {"ar-1234", true},
+    {"ar-zzzz", false},
+    {"AR_sa.UTF-8@latin", true},
+    {"ar_Latn_SA.UTF-8", false},
+    {"ara", true},
+    {"ck", true},
+    {"ckb", true},
+    {"syr", true},
+    {"nqo", true},
+    {"iw", true},
+    {"ji", true},
+    {"per", true},
+    {"pnb", true},
+    {"ff-Adlm", true},
+    {"ks", false},
+    {"kas", false},
+    {"sd", false},
+    {"snd", false},
+    {"ks-Arab", true},
+    {"snd-Arab", true},
+    {"sd-IN", false},
+    {"ug", true},
+    {"uig", true},
+    {"ug_KZ.UTF-8", false},
+    {"UIG_mn", false},
+    {"ug-Arab-KZ", true},
+    {"mey", true},
+    {"mey_SN", false},
+    {"mey-Arab-SN", true},
+    {"en-US-arab", false},
+    {"en-123-arab", false},
+    {"en-abc-def-ghi-Arab", true},
+    {"en-abc-def-ghi-jkl-Arab", false},
+    {"ar!", false},
+    {"123", false},
+    {"arn", false},
+    {"zz", false},
+    {"x-arab", false},
+    {"", false},
   };
   for(const auto& item : cases)
   {
@@ -172,7 +224,7 @@ int UtcDaliLocaleDefaultLanguageDirections(void)
   using namespace Dali;
   const struct
   {
-    const char* language;
+    const char*           language;
     LayoutDirection::Type direction;
   } cases[] = {
     {"af", LayoutDirection::LEFT_TO_RIGHT},
@@ -286,17 +338,39 @@ int UtcDaliLocaleTizenFormats(void)
   const struct
   {
     const char* locale;
-    bool rtl;
+    bool        rtl;
   } cases[] = {
-    {"en", false}, {"en_US", false}, {"en_US.UTF8", false}, {"en_US.UTF-8", false},
-    {"en_US.utf8", false}, {"en.UTF8", false}, {"ko_KR", false}, {"ko_KR.UTF8", false},
-    {"ko_KR.UTF-8", false}, {"ja_JP.UTF8", false}, {"zh_CN.UTF8", false},
-    {"zh_TW.UTF8", false}, {"zh_HK.UTF8", false},
-    {"ar", true}, {"ar_SA", true}, {"ar_SA.UTF8", true}, {"ar_SA.UTF-8", true},
-    {"ar_SA.utf8", true}, {"ar.UTF8", true}, {"he_IL", true}, {"he_IL.UTF8", true},
-    {"fa_IR.UTF8", true}, {"ur_PK.UTF8", true}, {"ckb_IQ.UTF8", true},
-    {"ckb_IR.UTF8", true}, {"AR_SA.UTF8", true}, {"ar_sa.UTF8", true},
-    {"C", false}, {"C.UTF-8", false}, {"POSIX", false}, {"", false},
+    {"en", false},
+    {"en_US", false},
+    {"en_US.UTF8", false},
+    {"en_US.UTF-8", false},
+    {"en_US.utf8", false},
+    {"en.UTF8", false},
+    {"ko_KR", false},
+    {"ko_KR.UTF8", false},
+    {"ko_KR.UTF-8", false},
+    {"ja_JP.UTF8", false},
+    {"zh_CN.UTF8", false},
+    {"zh_TW.UTF8", false},
+    {"zh_HK.UTF8", false},
+    {"ar", true},
+    {"ar_SA", true},
+    {"ar_SA.UTF8", true},
+    {"ar_SA.UTF-8", true},
+    {"ar_SA.utf8", true},
+    {"ar.UTF8", true},
+    {"he_IL", true},
+    {"he_IL.UTF8", true},
+    {"fa_IR.UTF8", true},
+    {"ur_PK.UTF8", true},
+    {"ckb_IQ.UTF8", true},
+    {"ckb_IR.UTF8", true},
+    {"AR_SA.UTF8", true},
+    {"ar_sa.UTF8", true},
+    {"C", false},
+    {"C.UTF-8", false},
+    {"POSIX", false},
+    {"", false},
   };
   for(const auto& item : cases)
   {
@@ -315,20 +389,45 @@ int UtcDaliLocaleBcp47Formats(void)
   const struct
   {
     const char* locale;
-    bool rtl;
+    bool        rtl;
   } cases[] = {
-    {"en", false}, {"en-US", false}, {"ko-KR", false}, {"ja-JP", false},
-    {"zh-Hans-CN", false}, {"zh-Hant-TW", false},
-    {"ar-SA", true}, {"he-IL", true}, {"fa-IR", true}, {"ur-PK", true},
-    {"az-Latn", false}, {"az-Arab", true}, {"ku-Latn", false}, {"ku-Arab", true},
-    {"ar-Latn", false}, {"ks-Arab", true}, {"sd-Arab", true},
-    {"und-Hebr", true}, {"und-Arab", true}, {"und-Latn", false}, {"ff-Adlm", true},
-    {"ar-u-nu-latn", true}, {"en-x-arab", false}, {"en-US-arab", false},
-    {"en-123-arab", false}, {"zh-cmn-Arab", true}, {"ar-419", true},
-    {"ar_Latn_SA.UTF8", false}, {"az_Arab_IR.UTF-8", true},
-    {"aZ_aRaB_ir.utf8@latin", true}, {"AR-lAtN-sa", false},
-    {"ar-1996-Arab", true}, {"en-1901-Arab", false},
-    {"ar-Syrc", true}, {"und-Thaa", true}, {"und-Nkoo", true}, {"ar-Cyrl", false},
+    {"en", false},
+    {"en-US", false},
+    {"ko-KR", false},
+    {"ja-JP", false},
+    {"zh-Hans-CN", false},
+    {"zh-Hant-TW", false},
+    {"ar-SA", true},
+    {"he-IL", true},
+    {"fa-IR", true},
+    {"ur-PK", true},
+    {"az-Latn", false},
+    {"az-Arab", true},
+    {"ku-Latn", false},
+    {"ku-Arab", true},
+    {"ar-Latn", false},
+    {"ks-Arab", true},
+    {"sd-Arab", true},
+    {"und-Hebr", true},
+    {"und-Arab", true},
+    {"und-Latn", false},
+    {"ff-Adlm", true},
+    {"ar-u-nu-latn", true},
+    {"en-x-arab", false},
+    {"en-US-arab", false},
+    {"en-123-arab", false},
+    {"zh-cmn-Arab", true},
+    {"ar-419", true},
+    {"ar_Latn_SA.UTF8", false},
+    {"az_Arab_IR.UTF-8", true},
+    {"aZ_aRaB_ir.utf8@latin", true},
+    {"AR-lAtN-sa", false},
+    {"ar-1996-Arab", true},
+    {"en-1901-Arab", false},
+    {"ar-Syrc", true},
+    {"und-Thaa", true},
+    {"und-Nkoo", true},
+    {"ar-Cyrl", false},
   };
   for(const auto& item : cases)
   {
@@ -344,11 +443,19 @@ int UtcDaliLocaleEncodingEquivalence(void)
   const struct
   {
     const char* locale;
-    bool rtl;
+    bool        rtl;
   } cases[] = {
-    {"en_US", false}, {"ko_KR", false}, {"ja_JP", false},
-    {"zh_CN", false}, {"zh_TW", false}, {"zh_HK", false},
-    {"ar_SA", true}, {"he_IL", true}, {"fa_IR", true}, {"ur_PK", true}, {"ckb_IQ", true},
+    {"en_US", false},
+    {"ko_KR", false},
+    {"ja_JP", false},
+    {"zh_CN", false},
+    {"zh_TW", false},
+    {"zh_HK", false},
+    {"ar_SA", true},
+    {"he_IL", true},
+    {"fa_IR", true},
+    {"ur_PK", true},
+    {"ckb_IQ", true},
   };
   for(const auto& item : cases)
   {
@@ -373,17 +480,32 @@ int UtcDaliLocaleSharedDirection(void)
   const struct
   {
     const char* locale;
-    bool rtl;
+    bool        rtl;
   } cases[] = {
-    {"ar_SA.UTF8", true}, {"AR_SA.UTF8", true},
-    {"ar-Latn", false}, {"az-Arab", true}, {"arn_CL", false},
-    {"ps_AF", true}, {"ug_CN", true}, {"und-Hebr", true},
-    {"iw", true}, {"ji", true}, {"syr_SY", true},
-    {"sr_RS@latin", false}, {"sr_RS.UTF-8@latin", false},
-    {"ar_SA@latin", true}, {"ar_SA.UTF8@latin", true},
-    {"az_IR", false}, {"pa_PK", false}, {"uz_AF", false},
-    {"ug_KZ", false}, {"ug_MN", false}, {"mey_SN", false},
-    {"ks_IN", false}, {"sd_IN", false}, {"", false},
+    {"ar_SA.UTF8", true},
+    {"AR_SA.UTF8", true},
+    {"ar-Latn", false},
+    {"az-Arab", true},
+    {"arn_CL", false},
+    {"ps_AF", true},
+    {"ug_CN", true},
+    {"und-Hebr", true},
+    {"iw", true},
+    {"ji", true},
+    {"syr_SY", true},
+    {"sr_RS@latin", false},
+    {"sr_RS.UTF-8@latin", false},
+    {"ar_SA@latin", true},
+    {"ar_SA.UTF8@latin", true},
+    {"az_IR", false},
+    {"pa_PK", false},
+    {"uz_AF", false},
+    {"ug_KZ", false},
+    {"ug_MN", false},
+    {"mey_SN", false},
+    {"ks_IN", false},
+    {"sd_IN", false},
+    {"", false},
   };
   for(const auto& item : cases)
   {
@@ -397,14 +519,14 @@ int UtcDaliLocaleSharedDirection(void)
 int UtcDaliLocaleInvalidAndBoundedInput(void)
 {
   using namespace Dali;
-  const auto savedName = Integration::LocaleContext::GetLocaleName();
+  const auto savedName     = Integration::LocaleContext::GetLocaleName();
   const auto savedLanguage = Integration::LocaleContext::GetLanguageCode();
   for(const std::string& value : {std::string(), std::string("C"), std::string("POSIX"),
-                                std::string("zz"), std::string("ar!"), std::string("ar-Zyyy"),
-                                std::string("ar-Zinh"), std::string("ar-Zzzz"), std::string("ar-zzzz"),
-                                std::string("x-arab"), std::string("123"), std::string("a-Arab"),
-                                std::string("-ar"), std::string("az--Arab"), std::string(u8"한국어"),
-                                std::string("ar\0Latn", 7), std::string("en-US-arab")})
+                                  std::string("zz"), std::string("ar!"), std::string("ar-Zyyy"),
+                                  std::string("ar-Zinh"), std::string("ar-Zzzz"), std::string("ar-zzzz"),
+                                  std::string("x-arab"), std::string("123"), std::string("a-Arab"),
+                                  std::string("-ar"), std::string("az--Arab"), std::string(u8s(u8"한국어")),
+                                  std::string("ar\0Latn", 7), std::string("en-US-arab")})
   {
     DALI_TEST_EQUALS(Integration::LocaleContext::GetDirection(value), LayoutDirection::LEFT_TO_RIGHT, TEST_LOCATION);
   }
@@ -426,7 +548,7 @@ int UtcDaliLocaleRestoreIsolation(void)
   for(const char* input : {"", "en_US", "ko_KR.UTF8", "en.UTF-8", "sr_RS@latin", "sr_RS.UTF-8@latin", "az-Arab-IR"})
   {
     Dali::TextAbstraction::SetLocale(input);
-    const auto name = Dali::TextAbstraction::GetLocaleFull();
+    const auto name     = Dali::TextAbstraction::GetLocaleFull();
     const auto language = Dali::TextAbstraction::GetLocale();
     {
       LocaleRestore nestedRestore;

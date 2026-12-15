@@ -111,6 +111,11 @@ public:
   void Stop() override;
 
   /**
+   * @copydoc ThreadControllerInterface::StopRendering()
+   */
+  void StopRendering() override;
+
+  /**
    * @copydoc ThreadControllerInterface::RequestUpdate()
    */
   void RequestUpdate() override;
@@ -450,6 +455,8 @@ private:                                  // Attributes
   volatile unsigned int mUploadWithoutRendering; ///< Will be set to upload the resource only (with no rendering)
 
   volatile unsigned int mFirstFrameAfterResume; ///< Will be set to check the first frame after resume (for log)
+
+  std::atomic<bool> mRenderingStopped; ///< Whether rendering new frames is stopped permanently (set by the event-thread, read by the update-render-thread).
 
   std::vector<BoundsInteger> mDamagedRects; ///< Keeps collected damaged render items rects for one render pass
 };

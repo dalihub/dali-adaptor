@@ -100,7 +100,7 @@ class ArcsBezierApproximatorSpringSystem
   {
     std::vector<double> t;
     std::vector<double> e;
-    double max_e, min_e;
+    double max_e = 0, min_e;
     unsigned int n_jiggle = 0;
 
     /* Technically speaking we can bsearch for n. */

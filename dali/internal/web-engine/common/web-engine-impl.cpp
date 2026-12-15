@@ -35,6 +35,7 @@
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/environment-variable.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-back-forward-list.h>
+#include <dali/devel-api/adaptor-framework/web-engine/web-engine-browser-controls.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-certificate.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-console-message.h>
 #include <dali/devel-api/adaptor-framework/web-engine/web-engine-context-menu.h>
@@ -160,6 +161,18 @@ public:
   explicit operator bool() const
   {
     return mLoadSucceeded;
+  }
+
+  const Dali::WebEngineBrowserRuntimeApi* GetBrowserRuntimeApi() const
+  {
+    using GetApi = const Dali::WebEngineBrowserRuntimeApi* (*)(uint32_t);
+    auto getApi = mHandle ? reinterpret_cast<GetApi>(dlsym(mHandle, "GetWebEngineBrowserRuntimeApi")) : nullptr;
+    const auto* api = getApi ? getApi(1) : nullptr;
+    if(!api || !api->isReady || !api->waitForReady || !api->setWebSdiEnabled)
+    {
+      return nullptr;
+    }
+    return api;
   }
 
   const Dali::WebEngineProfileApi* GetProfileApi()
@@ -309,7 +322,30 @@ public:
   GetWebEngineCookieManager mGetWebEngineCookieManagerPtr; ///< Function to get WebEngineCookieManager
 };
 
-const Dali::WebEngineProfileApi* InitializeRuntime()
+bool& ExplicitStartupArgumentsConfigured()
+{
+  // Accessed under runtimeMutex. A successful empty SetArguments() also counts.
+  static bool configured = false;
+  return configured;
+}
+
+bool AreStartupArgumentsValid(uint32_t argc, const char* const* argv)
+{
+  if(argc > INT_MAX || (argc && !argv))
+  {
+    return false;
+  }
+  for(uint32_t i = 0; i < argc; ++i)
+  {
+    if(!argv[i])
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+const Dali::WebEngineProfileApi* InitializeRuntime(uint32_t legacyArgumentCount = 0, const char* const* legacyArguments = nullptr)
 {
   auto& library = WebEnginePluginObject::GetInstance();
   const auto* api = library.GetProfileApi();
@@ -319,6 +355,12 @@ const Dali::WebEngineProfileApi* InitializeRuntime()
   }
   if(!initializationStarted)
   {
+    if(legacyArgumentCount > 0 && !ExplicitStartupArgumentsConfigured() &&
+       (!AreStartupArgumentsValid(legacyArgumentCount, legacyArguments) ||
+        api->storeArguments(legacyArgumentCount, legacyArguments) != Dali::WebEngineArgumentsResult::SUCCESS))
+    {
+      DALI_LOG_WARNING("WebEngine: could not store legacy startup arguments\n");
+    }
     initializationStarted = true;
     initializationSucceeded = api->initialize();
     if(!initializationSucceeded)
@@ -436,10 +478,10 @@ void WebEngine::Create(uint32_t width, uint32_t height, const std::string& local
   }
 }
 
-void WebEngine::Create(uint32_t width, uint32_t height, uint32_t /*argc*/, char** /*argv*/)
+void WebEngine::Create(uint32_t width, uint32_t height, uint32_t argc, char** argv)
 {
   std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
-  if(!PrepareInitialization())
+  if(!PrepareInitialization(argc, argv))
   {
     DALI_LOG_ERROR("WebEngine: native-image initialization failed\n");
     return;
@@ -1088,7 +1130,7 @@ void WebEngine::RemoveJavaScriptMessageHandler(const std::string& exposedObjectN
   mPlugin->RemoveJavaScriptMessageHandler(exposedObjectName);
 }
 
-bool WebEngine::PrepareInitialization()
+bool WebEngine::PrepareInitialization(uint32_t legacyArgumentCount, const char* const* legacyArguments)
 {
   auto library = std::static_pointer_cast<WebEnginePluginObject>(mPluginLibrary);
   if(mInitialized || !mPlugin || library != WebEnginePluginObject::GetSharedInstance(webEnginePluginType))
@@ -1096,7 +1138,7 @@ bool WebEngine::PrepareInitialization()
     DALI_LOG_ERROR("WebEngine: initialization requires an uninitialized engine from the active backend\n");
     return false;
   }
-  return InitializeRuntime() != nullptr;
+  return InitializeRuntime(legacyArgumentCount, legacyArguments) != nullptr;
 }
 
 bool WebEngine::InitializeNativeImageRendering(uint32_t width, uint32_t height, const std::string& locale, const std::string& timezoneId)
@@ -1245,6 +1287,41 @@ bool WebEngineRuntime::HasInitializationStarted()
   return initializationStarted;
 }
 
+bool WebEngineRuntime::IsReady()
+{
+  std::shared_ptr<WebEnginePluginObject> library;
+  {
+    std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+    library = WebEnginePluginObject::GetSharedInstance(webEnginePluginType);
+  }
+  const auto* api = library->GetBrowserRuntimeApi();
+  return api && api->isReady();
+}
+
+bool WebEngineRuntime::WaitForReady(uint32_t timeoutMs)
+{
+  std::shared_ptr<WebEnginePluginObject> library;
+  {
+    std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+    library = WebEnginePluginObject::GetSharedInstance(webEnginePluginType);
+  }
+  // Wait outside the runtime lock so other runtime calls are not blocked.
+  const auto* api = library->GetBrowserRuntimeApi();
+  return api && api->waitForReady(timeoutMs);
+}
+
+void WebEngineRuntime::SetWebSdiEnabled(bool enabled)
+{
+  std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+  if(initializationSucceeded)
+  {
+    if(const auto* api = WebEnginePluginObject::GetInstance().GetBrowserRuntimeApi())
+    {
+      api->setWebSdiEnabled(enabled);
+    }
+  }
+}
+
 WebEngineArgumentsResult WebEngineRuntime::SetArguments(uint32_t argc, char** argv)
 {
   std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
@@ -1252,19 +1329,21 @@ WebEngineArgumentsResult WebEngineRuntime::SetArguments(uint32_t argc, char** ar
   {
     return WebEngineArgumentsResult::ALREADY_INITIALIZED;
   }
-  if(argc > INT_MAX || (argc && !argv))
+  if(!AreStartupArgumentsValid(argc, argv))
   {
     return WebEngineArgumentsResult::INVALID_ARGUMENT;
   }
-  for(uint32_t i = 0; i < argc; ++i)
-  {
-    if(!argv[i])
-    {
-      return WebEngineArgumentsResult::INVALID_ARGUMENT;
-    }
-  }
   const auto* api = WebEnginePluginObject::GetInstance().GetProfileApi();
-  return api ? api->storeArguments(argc, argv) : WebEngineArgumentsResult::BACKEND_UNAVAILABLE;
+  if(!api)
+  {
+    return WebEngineArgumentsResult::BACKEND_UNAVAILABLE;
+  }
+  const auto result = api->storeArguments(argc, argv);
+  if(result == WebEngineArgumentsResult::SUCCESS)
+  {
+    ExplicitStartupArgumentsConfigured() = true;
+  }
+  return result;
 }
 
 WebEngineProfilePtr WebEngineRuntime::GetDefaultProfile()
