@@ -730,9 +730,12 @@ FontId FontClient::Plugin::GetFontId(const FontDescription& fontDescription,
   if(language.empty() && fontDescription.family.empty())
   {
     mCacheHandler->InitDefaultFontDescription();
-    systemDescription =
-      FontDescription(mCacheHandler->mDefaultFontDescription.path, mCacheHandler->mDefaultFontDescription.family,
-                      fontDescription.width, fontDescription.weight, fontDescription.slant, fontDescription.type);
+    systemDescription.path   = mCacheHandler->mDefaultFontDescription.path;
+    systemDescription.family = mCacheHandler->mDefaultFontDescription.family;
+    systemDescription.width  = fontDescription.width;
+    systemDescription.weight = fontDescription.weight;
+    systemDescription.slant  = fontDescription.slant;
+    systemDescription.type   = fontDescription.type;
     query = &systemDescription;
   }
   FontId fontId = 0u;
