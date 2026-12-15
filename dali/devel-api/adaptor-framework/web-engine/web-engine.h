@@ -1006,7 +1006,7 @@ public:
   /**
    * @brief Initializes rendering through a native image.
    *
-   * Call once on the event thread after New(), before navigation, instead of Create().
+   * Call once after New(), before navigation, instead of Create().
    * Failed initialization must release partially allocated resources.
    * The native image is exposed through GetNativeImageInterface().
    *
@@ -1021,10 +1021,10 @@ public:
   /**
    * @brief Initializes direct rendering and returns its output connection.
    *
-   * Call once on the event thread after New(), before navigation, instead of Create().
+   * Call once after New(), before navigation, instead of Create().
    * Failed initialization must release partially allocated resources.
    * Requires an initialized GLES adaptor with resource-context support. This
-   * event-thread call may wait for graphics initialization. Unsupported environments
+   * call may wait for graphics initialization. Unsupported environments
    * return an empty connection without invoking the plugin initialization method.
    * The adaptor owns rendering and termination. Destroy() closes the connection
    * before destroying the engine. Unsupported direct rendering has no native-image fallback.

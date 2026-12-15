@@ -1197,7 +1197,7 @@ public:
   /**
    * @brief Initializes rendering through a native image.
    *
-   * Call once on the event thread before navigation, instead of Create().
+   * Call once before navigation, instead of Create().
    * Failed initialization must release partially allocated resources.
    * The native image is exposed through GetNativeImageInterface().
    *
@@ -1212,7 +1212,7 @@ public:
   /**
    * @brief Initializes direct rendering and returns its render session.
    *
-   * Call once on the event thread before navigation, instead of Create().
+   * Call once before navigation, instead of Create().
    * Failed initialization must release partially allocated resources.
    * The session must finish rendering before Destroy(). Render() and ReleaseGraphicsResources()
    * run on the render thread. Unsupported direct rendering has no native-image fallback.

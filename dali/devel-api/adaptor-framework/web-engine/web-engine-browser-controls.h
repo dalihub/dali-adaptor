@@ -41,7 +41,11 @@ public:
   virtual bool StopInspectorServer() = 0;
 };
 
-/** Optional browser controls and notifications for a native view. */
+/**
+ * Optional browser controls and notifications for a native view.
+ * Before the native view is created or after WebEnginePlugin::Destroy(), controls have no effect and
+ * RequestPageVisibility() returns false. Callback setters still store the callback.
+ */
 class WebEngineBrowserView
 {
 public:

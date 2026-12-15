@@ -32,6 +32,9 @@ class WebEnginePlugin;
  * Optional asynchronous request contract. Native access is serialized against
  * invalidation. Immutable metadata remains available after response completion.
  * A final shared request release abandons pending work using a backend response.
+ * The request can be used, and its shared pointer copied and released, on any
+ * thread, so a worker thread can respond after the interception callback returns.
+ * Ignore() succeeds only on the interception callback's thread while that callback runs.
  */
 class WebEngineAsyncRequest
 {
@@ -64,7 +67,9 @@ public:
   using InterceptedCallback = std::function<void(WebEngineAsyncRequestPtr)>;
   using CancelledCallback = std::function<void(uint64_t, uint32_t, const std::string&, const std::string&, const Property::Map&)>;
   virtual ~WebEngineAsyncRequestContext() = default;
+  /** The callback is invoked on the engine IO thread, not on the DALi event thread. */
   virtual bool SetRequestInterceptedCallback(InterceptedCallback callback) = 0;
+  /** The callback is invoked on the engine IO thread, not on the DALi event thread. */
   virtual bool SetRequestCancelledCallback(CancelledCallback callback) = 0;
   virtual void SetRequestOrigin(WebEnginePlugin* plugin, uint32_t id) = 0;
 };
