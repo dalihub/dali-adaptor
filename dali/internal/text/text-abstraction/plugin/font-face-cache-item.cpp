@@ -144,6 +144,7 @@ FontFaceCacheItem::FontFaceCacheItem(const FT_Library&                       fre
   mFreeTypeCoords(freeTypeCoords),
   mHarfBuzzVariations(harfBuzzVariations)
 {
+  mFontFaceManager->ReferenceFace(mPath);
 }
 
 FontFaceCacheItem::FontFaceCacheItem(const FT_Library&                       freeTypeLibrary,
@@ -185,6 +186,7 @@ FontFaceCacheItem::FontFaceCacheItem(const FT_Library&                       fre
   mFreeTypeCoords(),
   mHarfBuzzVariations()
 {
+  mFontFaceManager->ReferenceFace(mPath);
 }
 
 // Move constructor. font client plugin container may call this.
@@ -215,6 +217,7 @@ FontFaceCacheItem::FontFaceCacheItem(FontFaceCacheItem&& rhs) noexcept
   mFreeTypeCoords           = std::move(rhs.mFreeTypeCoords);
   mHarfBuzzVariations       = std::move(rhs.mHarfBuzzVariations);
 
+  rhs.mCharacterSet             = nullptr;
   rhs.mFreeTypeFace             = nullptr;
   rhs.mFontFaceManager          = nullptr;
   rhs.mGlyphCacheManager        = nullptr;
@@ -223,10 +226,11 @@ FontFaceCacheItem::FontFaceCacheItem(FontFaceCacheItem&& rhs) noexcept
 
 FontFaceCacheItem::~FontFaceCacheItem()
 {
-  // delete cached glyph informations before free face.
-  if(mGlyphCacheManager)
+  // The manager retains the shared FT_Face after this size item is evicted.
+  // Its glyphs remain under the existing glyph LRU until full or locale clear.
+  if(mCharacterSet)
   {
-    mGlyphCacheManager->RemoveGlyphFromFace(mFreeTypeFace);
+    FcCharSetDestroy(mCharacterSet);
   }
 
   // delete harfbuzz proxy font before free face.
@@ -283,7 +287,7 @@ bool FontFaceCacheItem::GetGlyphMetrics(GlyphInfo& glyphInfo, unsigned int dpiVe
       DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "FontClient::Plugin::GetGlyphMetrics. SelectFixedSize fail\n");
     }
 
-    mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphInfo.index, FT_LOAD_COLOR, glyphInfo.isBoldRequired, mVariationsHash, glyphDataPtr, error);
+    mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphInfo.index, FT_LOAD_COLOR, glyphInfo.isBoldRequired, mVariationsHash, glyphDataPtr, error, error == FT_Err_Ok);
 
     if(FT_Err_Ok == error)
     {
@@ -346,10 +350,17 @@ bool FontFaceCacheItem::GetGlyphMetrics(GlyphInfo& glyphInfo, unsigned int dpiVe
       DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "FontClient::Plugin::GetGlyphMetrics. ActivateFace fail\n");
     }
 
+    // COLRv1 metric correction reads the active face, even on a glyph hit.
+    if(error != FT_Err_Ok && mColorFontRenderability == FontFaceManager::ColorFontRenderability::RenderableColrV1)
+    {
+      return false;
+    }
+    const bool sizeActivated = error == FT_Err_Ok;
+
     // FT_LOAD_DEFAULT causes some issues in the alignment of the glyph inside the bitmap.
     // i.e. with the SNum-3R font.
     // @todo: add an option to use the FT_LOAD_DEFAULT if required?
-    mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphInfo.index, FT_LOAD_NO_AUTOHINT, glyphInfo.isBoldRequired, mVariationsHash, glyphDataPtr, error);
+    mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphInfo.index, FT_LOAD_NO_AUTOHINT, glyphInfo.isBoldRequired, mVariationsHash, glyphDataPtr, error, sizeActivated);
 
     // Keep the width of the glyph before doing the software emboldening.
     // It will be used to calculate a scale factor to be applied to the
@@ -359,6 +370,14 @@ bool FontFaceCacheItem::GetGlyphMetrics(GlyphInfo& glyphInfo, unsigned int dpiVe
     if(FT_Err_Ok == error)
     {
       GlyphCacheManager::GlyphCacheData& glyphData = *glyphDataPtr.get();
+
+      const bool                           isEmboldeningRequired = glyphInfo.isBoldRequired && !(glyphData.mStyleFlags & FT_STYLE_FLAG_BOLD);
+      GlyphCacheManager::GlyphCacheDataPtr dummyDataPtr;
+      if(isEmboldeningRequired &&
+         !mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphInfo.index, FT_LOAD_NO_AUTOHINT, false, mVariationsHash, dummyDataPtr, error, sizeActivated))
+      {
+        return false;
+      }
 
       const auto& metrics = glyphData.mGlyphMetrics;
 
@@ -382,20 +401,13 @@ bool FontFaceCacheItem::GetGlyphMetrics(GlyphInfo& glyphInfo, unsigned int dpiVe
 
       glyphInfo.advance = round(glyphInfo.advance);
 
-      const bool isEmboldeningRequired = glyphInfo.isBoldRequired && !(glyphData.mStyleFlags & FT_STYLE_FLAG_BOLD);
       if(isEmboldeningRequired)
       {
-        // Get dummy glyph data without embolden.
-        GlyphCacheManager::GlyphCacheDataPtr dummyDataPtr;
-        if(mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphInfo.index, FT_LOAD_NO_AUTOHINT, false, mVariationsHash, dummyDataPtr, error))
+        // HarfBuzz advances do not include software emboldening.
+        const float width = static_cast<float>(dummyDataPtr->mGlyphMetrics.width) * FROM_266;
+        if(!EqualsZero(width))
         {
-          // If the glyph is emboldened by software, the advance is multiplied by a
-          // scale factor to make it slightly bigger.
-          const float width = static_cast<float>(dummyDataPtr->mGlyphMetrics.width) * FROM_266;
-          if(!EqualsZero(width))
-          {
-            glyphInfo.advance *= (glyphInfo.width / width);
-          }
+          glyphInfo.advance *= (glyphInfo.width / width);
         }
       }
 
@@ -508,7 +520,8 @@ void FontFaceCacheItem::CreateBitmap(
     // @todo: add an option to use the FT_LOAD_DEFAULT if required?
     loadFlag = FT_LOAD_NO_AUTOHINT;
   }
-  mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphIndex, loadFlag, isBoldRequired, mVariationsHash, glyphDataPtr, error);
+  const bool sizeActivated = error == FT_Err_Ok;
+  mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphIndex, loadFlag, isBoldRequired, mVariationsHash, glyphDataPtr, error, sizeActivated);
 
   if(FT_Err_Ok == error)
   {
@@ -537,6 +550,12 @@ void FontFaceCacheItem::CreateBitmap(
         {
           SetGlyphBufferDataFromRenderedCache(*glyphData.mRenderedBuffer, data, true);
           return; // Skip COLRv1 rasterization and normal outline rendering.
+        }
+
+        // Cached pixels are independent of the active size; COLRv1 rasterization is not.
+        if(!sizeActivated)
+        {
+          return;
         }
 
         ColorGlyphColrRasterizer::RenderResult renderResult;
@@ -754,7 +773,17 @@ bool FontFaceCacheItem::IsColorGlyph(GlyphIndex glyphIndex) const
     FT_Error error = -1;
 #ifdef FREETYPE_BITMAP_SUPPORT
     GlyphCacheManager::GlyphCacheDataPtr dummyDataPtr;
-    mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphIndex, FT_LOAD_COLOR, false, mVariationsHash, dummyDataPtr, error);
+    // Query without loading first: another font size may be active on this face.
+    if(!mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphIndex, FT_LOAD_COLOR, false, mVariationsHash, dummyDataPtr, error, false))
+    {
+      error = mIsFixedSizeBitmap
+                ? mFontFaceManager->SelectFixedSize(mFreeTypeFace, mRequestedPointSize, mFixedSizeIndex)
+                : mFontFaceManager->ActivateFace(mFreeTypeFace, mRequestedPointSize, mVariationsHash, mFreeTypeCoords);
+      if(error == FT_Err_Ok)
+      {
+        mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphIndex, FT_LOAD_COLOR, false, mVariationsHash, dummyDataPtr, error);
+      }
+    }
 #endif
     return FT_Err_Ok == error;
   }
@@ -766,7 +795,7 @@ bool FontFaceCacheItem::IsColorGlyph(GlyphIndex glyphIndex) const
   {
     FT_Error                             error = -1;
     GlyphCacheManager::GlyphCacheDataPtr glyphDataPtr;
-    mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphIndex, FT_LOAD_COLOR, false, mVariationsHash, glyphDataPtr, error);
+    mGlyphCacheManager->GetGlyphCacheDataFromIndex(mFreeTypeFace, mRequestedPointSize, glyphIndex, FT_LOAD_COLOR, false, mVariationsHash, glyphDataPtr, error, false);
     const bool hasRenderedBuffer = (FT_Err_Ok == error && glyphDataPtr && glyphDataPtr->mRenderedBuffer != nullptr);
     return hasRenderedBuffer;
   }
@@ -810,35 +839,13 @@ bool FontFaceCacheItem::IsRenderableColrV1Glyph(GlyphIndex glyphIndex) const
 #endif
 }
 
-/**
- * Check if the character is supported by this font
- * @param[in] fontConfig A handle to a FontConfig library instance.
- * @param[in] character The character to test
- */
-bool FontFaceCacheItem::IsCharacterSupported(FcConfig* fontConfig, Character character)
+bool FontFaceCacheItem::IsCharacterSupported(FcConfig* /* fontConfig */, Character character)
 {
   if(nullptr == mCharacterSet)
   {
-    // Create again the character set.
-    // It can be null if the ResetSystemDefaults() method has been called.
-    FontDescription description;
-    description.path   = mPath;
-    description.family = FontFamily(mFreeTypeFace->family_name);
-    description.weight = FontWeight::NONE;
-    description.width  = FontWidth::NONE;
-    description.slant  = FontSlant::NONE;
-
-    // Note FreeType doesn't give too much info to build a proper font style.
-    if(mFreeTypeFace->style_flags & FT_STYLE_FLAG_ITALIC)
-    {
-      description.slant = FontSlant::ITALIC;
-    }
-    if(mFreeTypeFace->style_flags & FT_STYLE_FLAG_BOLD)
-    {
-      description.weight = FontWeight::BOLD;
-    }
-
-    mCharacterSet = FcCharSetCopy(CreateCharacterSetFromDescription(fontConfig, description));
+    // A direct file need not be registered with Fontconfig. Its loaded face
+    // remains authoritative when a character set is unavailable or was cleared.
+    return FT_Get_Char_Index(mFreeTypeFace, character) != 0u;
   }
 
   return FcCharSetHasChar(mCharacterSet, character);
@@ -863,6 +870,7 @@ HarfBuzzFontHandle FontFaceCacheItem::GetHarfBuzzFont(const uint32_t& horizontal
     if(DALI_UNLIKELY(error != FT_Err_Ok))
     {
       DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "FontClient::Plugin::GetHarfBuzzFont. SelectFixedSize fail\n");
+      return nullptr;
     }
   }
   else
@@ -871,6 +879,7 @@ HarfBuzzFontHandle FontFaceCacheItem::GetHarfBuzzFont(const uint32_t& horizontal
     if(DALI_UNLIKELY(error != FT_Err_Ok))
     {
       DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "FontClient::Plugin::GetHarfBuzzFont. ActivateFace fail\n");
+      return nullptr;
     }
   }
 
@@ -878,6 +887,7 @@ HarfBuzzFontHandle FontFaceCacheItem::GetHarfBuzzFont(const uint32_t& horizontal
   if(DALI_UNLIKELY(!mHarfBuzzProxyFont || mHarfBuzzProxyFont->mHorizontalDpi != horizontalDpi || mHarfBuzzProxyFont->mVerticalDpi != verticalDpi))
   {
     mHarfBuzzProxyFont.reset(new HarfBuzzProxyFont(mFreeTypeFace, mRequestedPointSize, mVariationsHash, mHarfBuzzVariations, horizontalDpi, verticalDpi, mGlyphCacheManager));
+    mFontFaceManager->ShareHarfBuzzFace(mPath, mFreeTypeFace, static_cast<hb_font_t*>(mHarfBuzzProxyFont->GetHarfBuzzFont()));
   }
 
   // Should be called after changing the size or variation-axis settings on the FT_Face. (ActivateFace/SelectFixedSize)

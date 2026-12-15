@@ -19,6 +19,7 @@
 #include <dali/devel-api/text-abstraction/shaping.h>
 
 // EXTERNAL INCLUDES
+#include <algorithm>
 #include <array>
 
 // INTERNAL INCLUDES
@@ -38,6 +39,38 @@ bool NormalizeLanguageTag(const std::string& languageTag, std::string& normalize
   }
   normalizedLanguageTag.assign(normalized.data(), languageTag.size());
   return true;
+}
+
+bool NormalizeLanguageLocale(const std::string& locale, std::string& language)
+{
+  if(locale.find('@') != std::string::npos)
+  {
+    return false;
+  }
+  const auto encoding = locale.find('.');
+  if(encoding != std::string::npos)
+  {
+    if(encoding == 0u || encoding + 1u == locale.size())
+    {
+      return false;
+    }
+    for(size_t index = encoding + 1u; index < locale.size(); ++index)
+    {
+      const char c = locale[index];
+      if(!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+      {
+        return false;
+      }
+    }
+  }
+  if(encoding == std::string::npos && locale.find('_') == std::string::npos)
+  {
+    // BCP 47 input needs validation/case normalization, but no locale conversion.
+    return NormalizeLanguageTag(locale, language);
+  }
+  std::string tag = locale.substr(0u, encoding);
+  std::replace(tag.begin(), tag.end(), '_', '-');
+  return NormalizeLanguageTag(tag, language);
 }
 
 Shaping::Shaping()

@@ -41,6 +41,13 @@ namespace Locale
 void EnsureLocale();
 
 /**
+ * @brief Returns the stored locale without modifying its original spelling.
+ *
+ * @return A reference to the stored locale, or an empty string before initialization
+ */
+const std::string& GetLocale();
+
+/**
  * @brief Returns the cached language component using the existing TextAbstraction parsing rules.
  *
  * @return A reference to the cached language component

@@ -16,7 +16,10 @@
  */
 
 #include <iostream>
+#include <memory>
+#include <new>
 #include <string>
+#include <utility>
 
 #include <dali-test-suite-utils.h>
 #include <dali/internal/text/text-abstraction/plugin/lru-cache-container.h>
@@ -204,5 +207,198 @@ int UtcDaliLRUCacheContainerGetInvalidNegative(void)
     DALI_TEST_CHECK(true); // Asserted
   }
 
+  END_TEST;
+}
+
+int UtcDaliLRUCacheContainerFailedInsertCanRetry(void)
+{
+  struct Value
+  {
+    int    number{0};
+    bool   fail{false};
+    Value& operator=(const Value& other)
+    {
+      if(other.fail)
+      {
+        throw std::bad_alloc();
+      }
+      number = other.number;
+      return *this;
+    }
+  };
+  LRUCacheContainer<int, Value> cache(2u);
+  cache.Push(1, Value{10, false});
+  try
+  {
+    cache.Push(2, Value{20, true});
+    DALI_TEST_CHECK(false);
+  }
+  catch(const std::bad_alloc&)
+  {
+    DALI_TEST_EQUALS(cache.Count(), 1u, TEST_LOCATION);
+    DALI_TEST_CHECK(cache.Find(2) == cache.End());
+  }
+  cache.Push(2, Value{20, false});
+  DALI_TEST_EQUALS(cache.Count(), 2u, TEST_LOCATION);
+  DALI_TEST_EQUALS(cache.Get(cache.Find(1)).number, 10, TEST_LOCATION);
+  cache.Push(3, Value{30, false});
+  DALI_TEST_CHECK(cache.Find(2) == cache.End());
+  DALI_TEST_EQUALS(cache.Get(3).number, 30, TEST_LOCATION);
+  END_TEST;
+}
+
+int UtcDaliLRUCacheContainerFailedReplacementKeepsRecency(void)
+{
+  struct Value
+  {
+    int    number{0};
+    bool   fail{false};
+    Value& operator=(const Value& other)
+    {
+      if(other.fail)
+      {
+        throw std::bad_alloc();
+      }
+      number = other.number;
+      return *this;
+    }
+  };
+  LRUCacheContainer<int, Value> cache(2u);
+  cache.Push(1, Value{10, false});
+  cache.Push(2, Value{20, false});
+  try
+  {
+    cache.Push(1, Value{30, true});
+    DALI_TEST_CHECK(false);
+  }
+  catch(const std::bad_alloc&)
+  {
+    DALI_TEST_EQUALS(cache.Count(), 2u, TEST_LOCATION);
+  }
+  DALI_TEST_EQUALS(cache.Pop().number, 10, TEST_LOCATION);
+  DALI_TEST_EQUALS(cache.Pop().number, 20, TEST_LOCATION);
+  END_TEST;
+}
+
+int UtcDaliLRUCacheContainerFailedPopWithKeyKeepsEntry(void)
+{
+  struct Value
+  {
+    bool* fail{nullptr};
+    Value() = default;
+    explicit Value(bool* value)
+    : fail(value)
+    {
+    }
+    Value(const Value& other)
+    : fail(other.fail)
+    {
+      if(fail && *fail)
+      {
+        throw std::bad_alloc();
+      }
+    }
+    Value& operator=(const Value&) = default;
+  };
+  bool                          fail = false;
+  LRUCacheContainer<int, Value> cache(2u);
+  cache.Push(1, Value(&fail));
+  fail = true;
+  try
+  {
+    cache.PopWithKey();
+    DALI_TEST_CHECK(false);
+  }
+  catch(const std::bad_alloc&)
+  {
+    DALI_TEST_EQUALS(cache.Count(), 1u, TEST_LOCATION);
+    DALI_TEST_CHECK(cache.Find(1) != cache.End());
+  }
+  fail = false;
+  DALI_TEST_EQUALS(cache.PopWithKey().first, 1, TEST_LOCATION);
+  DALI_TEST_CHECK(cache.IsEmpty());
+  cache.Push(2, Value(&fail));
+  DALI_TEST_EQUALS(cache.PopWithKey().first, 2, TEST_LOCATION);
+  END_TEST;
+}
+
+int UtcDaliLRUCacheContainerIteratorAssignmentKeepsCache(void)
+{
+  TestLRUCacheIntInt cache(3u);
+  cache.Push(1, 10);
+  cache.Push(2, 20);
+  cache.Push(3, 30);
+
+  auto iter   = cache.Begin();
+  auto second = cache.Find(2);
+  iter        = second;
+  DALI_TEST_CHECK(iter == second);
+  DALI_TEST_EQUALS(cache.GetElement(iter), 20, TEST_LOCATION);
+  DALI_TEST_EQUALS(cache.GetKey(cache.Begin()), 3, TEST_LOCATION);
+
+  auto oldest = cache.Find(1);
+  iter        = std::move(oldest);
+  DALI_TEST_EQUALS(cache.GetElement(iter), 10, TEST_LOCATION);
+  DALI_TEST_EQUALS(cache.Count(), 3u, TEST_LOCATION);
+
+  iter = cache.Begin();
+  while(iter != cache.End())
+  {
+    iter = cache.Erase(iter);
+  }
+  DALI_TEST_CHECK(cache.IsEmpty());
+  cache.Push(4, 40);
+  DALI_TEST_EQUALS(cache.Pop(), 40, TEST_LOCATION);
+  END_TEST;
+}
+
+int UtcDaliLRUCacheContainerIteratorAssignmentRejectsDifferentOwner(void)
+{
+  TestLRUCacheIntInt left(2u);
+  TestLRUCacheIntInt right(2u);
+  left.Push(1, 10);
+  right.Push(2, 20);
+  auto iter  = left.Begin();
+  auto other = right.Begin();
+
+  DALI_TEST_ASSERTION(
+    {
+      iter = other;
+    },
+    "Cannot assign iterators from different caches");
+
+  DALI_TEST_CHECK(iter == left.Begin());
+  DALI_TEST_EQUALS(left.Count(), 1u, TEST_LOCATION);
+  DALI_TEST_EQUALS(right.Count(), 1u, TEST_LOCATION);
+  DALI_TEST_EQUALS(left.Pop(), 10, TEST_LOCATION);
+  DALI_TEST_EQUALS(right.Pop(), 20, TEST_LOCATION);
+  END_TEST;
+}
+
+int UtcDaliLRUCacheContainerClearReleasesActiveAndFreeSlots(void)
+{
+  LRUCacheContainer<int, std::shared_ptr<int>> cache(3u);
+  auto active = std::make_shared<int>(10);
+  auto free   = std::make_shared<int>(20);
+  cache.Push(1, active);
+  cache.Push(2, free);
+  cache.Erase(cache.Find(2));
+  std::weak_ptr<int> activeReference = active;
+  std::weak_ptr<int> freeReference   = free;
+  active.reset();
+  free.reset();
+  DALI_TEST_CHECK(!activeReference.expired());
+  DALI_TEST_CHECK(!freeReference.expired());
+
+  cache.Clear();
+  DALI_TEST_CHECK(activeReference.expired());
+  DALI_TEST_CHECK(freeReference.expired());
+  DALI_TEST_CHECK(cache.IsEmpty());
+  DALI_TEST_CHECK(cache.Begin() == cache.End());
+  cache.Push(3, std::make_shared<int>(30));
+  DALI_TEST_EQUALS(*cache.Get(cache.Find(3)), 30, TEST_LOCATION);
+  cache.Clear();
+  cache.Clear();
+  DALI_TEST_CHECK(cache.IsEmpty());
   END_TEST;
 }

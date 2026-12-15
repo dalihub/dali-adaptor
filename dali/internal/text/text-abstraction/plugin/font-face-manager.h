@@ -124,6 +124,7 @@ public:
     {
     }
 
+    hb_face_t*             mHarfBuzzFace{nullptr};  ///< Shared immutable tables within this FontClient.
     FT_Face                mFreeTypeFace;           ///< The FreeType face handle.
     int                    mReference;              ///< The reference count for the face.
     ColorFontInfo          mColorFontInfo;          ///< Cached color table presence (face-level, independent of point size).
@@ -252,6 +253,14 @@ public:
    * @return FT_Err_Ok on success, otherwise an error code.
    */
   FT_Error LoadFace(const FT_Library& freeTypeLibrary, const FontPath& fontPath, const FaceIndex faceIndex, FT_Face& ftFace);
+
+  /**
+   * @brief Shares immutable HarfBuzz face data within this manager.
+   * @param[in] fontPath The existing physical font path.
+   * @param[in] freeTypeFace The actual loaded FreeType face to match.
+   * @param[in] font Newly created font with its own scale, variations and callbacks.
+   */
+  void ShareHarfBuzzFace(const FontPath& fontPath, FT_Face freeTypeFace, hb_font_t* font);
 
   /**
    * @brief Increases the reference count for a given font face.

@@ -55,6 +55,22 @@ struct GlyphInfo;
  */
 DALI_ADAPTOR_API bool NormalizeLanguageTag(const std::string& languageTag, std::string& normalizedLanguageTag);
 
+/**
+ * @brief Converts a language tag or locale spelling to a canonical language tag.
+ *
+ * Accepts BCP 47 tags and underscore-separated locales such as "ko_KR".
+ * A nonempty encoding suffix such as ".UTF-8" is ignored. POSIX modifiers
+ * ("@latin", for example) are rejected because they may carry script meaning;
+ * use an explicit script tag such as "sr-Latn-RS" instead.
+ *
+ * @param[in] locale Locale spelling, language tag, or empty for system defaults.
+ * @param[out] language Canonical tag on success; unchanged on failure.
+ * @return True if the input is accepted, including an empty input.
+ * @note This conversion belongs at the input boundary. It is not an AppFW locale specification.
+ * @see NormalizeLanguageTag() for tag validation and alias handling.
+ */
+DALI_ADAPTOR_API bool NormalizeLanguageLocale(const std::string& locale, std::string& language);
+
 namespace Internal DALI_INTERNAL
 {
 class Shaping;

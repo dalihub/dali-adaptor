@@ -322,7 +322,7 @@ size_t GlyphBufferData::Compress(const uint8_t* const __restrict__ inBuffer, Gly
 
 void GlyphBufferData::Decompress(const GlyphBufferData& __restrict__ inBufferData, uint8_t* __restrict__ outBuffer)
 {
-  if(DALI_UNLIKELY(outBuffer == nullptr))
+  if(DALI_UNLIKELY(outBuffer == nullptr || inBufferData.buffer == nullptr || inBufferData.width == 0u || inBufferData.height == 0u))
   {
     return;
   }

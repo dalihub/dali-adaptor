@@ -98,6 +98,8 @@ PKG_CHECK_MODULES(${CAPI_LIB} REQUIRED
     dali3-core
     dali3-adaptor
     freetype2>=9.16.3
+    fontconfig
+    harfbuzz
     ecore
     ecore-x
     glesv2

@@ -18,6 +18,7 @@
 #include <dali-test-suite-utils.h>
 #include <dali/devel-api/text-abstraction/font-client.h>
 #include <dali/integration-api/adaptor-framework/locale-context.h>
+#include <dali/internal/system/common/locale-context.h>
 #include <dali/internal/system/common/locale-utils.h>
 
 #include <clocale>
@@ -40,14 +41,8 @@ inline const char* u8s(const char* text)
 struct LocaleRestore
 {
   LocaleRestore()
-  : localeName(Dali::TextAbstraction::GetLocaleFull())
+  : localeName(Dali::Internal::Adaptor::Locale::GetLocale())
   {
-    // Both stored values are prefixes of the same input; the longer one restores both.
-    const auto& language = Dali::TextAbstraction::GetLocale();
-    if(language.size() > localeName.size())
-    {
-      localeName = language;
-    }
   }
 
   ~LocaleRestore()
@@ -70,6 +65,15 @@ int UtcDaliLocaleLegacyParsing(void)
   };
   const Case cases[] = {
     {"ko_KR.UTF-8", "ko", "ko_KR"},
+    {"ko_KR.utf8", "ko", "ko_KR"},
+    {"ko_KR.UTF8", "ko", "ko_KR"},
+    {"ko_KR", "ko", "ko_KR"},
+    {"ko-kr", "ko-kr", "ko-kr"},
+    {"ko-KR.utf8", "ko-KR.utf8", "ko-KR"},
+    {"ja_JP.UTF-8", "ja", "ja_JP"},
+    {"zh_CN.UTF-8", "zh", "zh_CN"},
+    {"zh_TW.UTF-8", "zh", "zh_TW"},
+    {"zh_HK.UTF-8", "zh", "zh_HK"},
     {"en_US", "en", "en_US"},
     {"en_US.UTF8", "en", "en_US"},
     {"en.UTF8", "en.UTF8", "en"},
@@ -86,6 +90,7 @@ int UtcDaliLocaleLegacyParsing(void)
   for(const auto& item : cases)
   {
     Dali::TextAbstraction::SetLocale(item.input);
+    DALI_TEST_EQUALS(Dali::Internal::Adaptor::Locale::GetLocale(), std::string(item.input), TEST_LOCATION);
     DALI_TEST_EQUALS(Dali::TextAbstraction::GetLocale(), std::string(item.languageCode), TEST_LOCATION);
     DALI_TEST_EQUALS(Dali::TextAbstraction::GetLocaleFull(), std::string(item.localeName), TEST_LOCATION);
     DALI_TEST_EQUALS(Dali::Integration::LocaleContext::GetLocaleName(), std::string(item.localeName), TEST_LOCATION);
@@ -105,11 +110,13 @@ int UtcDaliLocaleEnsureInitialization(void)
 
   Dali::TextAbstraction::SetLocale("");
   // Getters must not initialize implicitly.
+  DALI_TEST_CHECK(Dali::Internal::Adaptor::Locale::GetLocale().empty());
   DALI_TEST_CHECK(Dali::TextAbstraction::GetLocale().empty());
   DALI_TEST_CHECK(Dali::TextAbstraction::GetLocaleFull().empty());
   DALI_TEST_CHECK(Dali::Integration::LocaleContext::GetLocaleName().empty());
   DALI_TEST_CHECK(Dali::Integration::LocaleContext::GetLanguageCode().empty());
   Dali::TextAbstraction::EnsureLocale();
+  DALI_TEST_EQUALS(Dali::Internal::Adaptor::Locale::GetLocale(), processLocale, TEST_LOCATION);
   DALI_TEST_EQUALS(Dali::TextAbstraction::GetLocaleFull(), processLocale.substr(0, processLocale.find('.')), TEST_LOCATION);
   DALI_TEST_EQUALS(Dali::TextAbstraction::GetLocale(), processLocale.substr(0, processLocale.find('_')), TEST_LOCATION);
 
@@ -117,6 +124,31 @@ int UtcDaliLocaleEnsureInitialization(void)
   Dali::TextAbstraction::EnsureLocale();
   DALI_TEST_EQUALS(Dali::TextAbstraction::GetLocaleFull(), std::string("zz_ZZ"), TEST_LOCATION);
   DALI_TEST_EQUALS(std::string(setlocale(LC_MESSAGES, NULL)), processLocale, TEST_LOCATION);
+  END_TEST;
+}
+
+int UtcDaliLocaleRawValueLifetime(void)
+{
+  LocaleRestore restore;
+  namespace Locale = Dali::Internal::Adaptor::Locale;
+  std::string input("ko_KR.UTF-8");
+  Locale::SetLocale(input);
+  input.clear();
+  DALI_TEST_EQUALS(Locale::GetLocale(), std::string("ko_KR.UTF-8"), TEST_LOCATION);
+
+  const std::string saved(Locale::GetLocale());
+  const auto&       current = Locale::GetLocale();
+  Locale::SetLocale(current);
+  DALI_TEST_EQUALS(current, saved, TEST_LOCATION);
+  Locale::SetLocale(std::string("ja_JP.UTF-8"));
+  DALI_TEST_EQUALS(current, std::string("ja_JP.UTF-8"), TEST_LOCATION);
+  DALI_TEST_EQUALS(saved, std::string("ko_KR.UTF-8"), TEST_LOCATION);
+  Locale::EnsureLocale();
+  DALI_TEST_EQUALS(current, std::string("ja_JP.UTF-8"), TEST_LOCATION);
+  Locale::SetLocale(Locale::GetLocaleName());
+  DALI_TEST_EQUALS(current, std::string("ja_JP"), TEST_LOCATION);
+  Locale::SetLocale(Locale::GetLanguageCode());
+  DALI_TEST_EQUALS(current, std::string("ja"), TEST_LOCATION);
   END_TEST;
 }
 
@@ -137,6 +169,16 @@ int UtcDaliLocaleCopiedValueLifetime(void)
   DALI_TEST_EQUALS(savedLanguage, std::string("ko"), TEST_LOCATION);
   DALI_TEST_EQUALS(currentName, std::string("en_US"), TEST_LOCATION);
   DALI_TEST_EQUALS(currentLanguage, std::string("en"), TEST_LOCATION);
+
+  // Setter input may refer to either stored string.
+  Dali::TextAbstraction::SetLocale(current);
+  Dali::TextAbstraction::SetLocale(Dali::TextAbstraction::GetLocale());
+  DALI_TEST_EQUALS(current, std::string("en"), TEST_LOCATION);
+  Dali::TextAbstraction::SetLocale("en.UTF-8");
+  Dali::TextAbstraction::SetLocale(Dali::TextAbstraction::GetLocale());
+  DALI_TEST_EQUALS(Dali::TextAbstraction::GetLocale(), std::string("en.UTF-8"), TEST_LOCATION);
+  Dali::TextAbstraction::SetLocale(current);
+  DALI_TEST_EQUALS(Dali::TextAbstraction::GetLocale(), std::string("en"), TEST_LOCATION);
   END_TEST;
 }
 
@@ -556,6 +598,7 @@ int UtcDaliLocaleRestoreIsolation(void)
     }
     DALI_TEST_EQUALS(Dali::Integration::LocaleContext::GetLocaleName(), name, TEST_LOCATION);
     DALI_TEST_EQUALS(Dali::Integration::LocaleContext::GetLanguageCode(), language, TEST_LOCATION);
+    DALI_TEST_EQUALS(Dali::Internal::Adaptor::Locale::GetLocale(), std::string(input), TEST_LOCATION);
   }
   END_TEST;
 }
