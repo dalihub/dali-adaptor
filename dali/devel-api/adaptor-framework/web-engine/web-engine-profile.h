@@ -37,7 +37,7 @@ enum class WebEngineArgumentsResult : uint8_t
 
 /**
  * Owned profile dependency. Copies share one plugin token and one native reference.
- * Accessors return null after application termination. Use on the DALi event thread.
+ * Accessors return null after application termination.
  */
 class DALI_ADAPTOR_API WebEngineProfile
 {
@@ -51,7 +51,7 @@ using WebEngineProfilePtr = std::shared_ptr<WebEngineProfile>;
 /**
  * Optional versioned plugin extension, obtained through GetWebEngineProfileApi.
  * Existing WebEnginePlugin virtual slots remain unchanged. Tokens must be destroyed
- * by their originating plugin. All calls run on the DALi event thread.
+ * by their originating plugin.
  */
 struct WebEngineProfileApi
 {
@@ -76,6 +76,11 @@ class DALI_ADAPTOR_API WebEngineRuntime
 public:
   static bool SelectType(int32_t type);
   static bool HasInitializationStarted();
+  /** Loads the selected backend if needed. False if not ready or unsupported. */
+  static bool IsReady();
+  /** Loads the selected backend if needed. False on timeout or if unsupported. */
+  static bool WaitForReady(uint32_t timeoutMs);
+  static void SetWebSdiEnabled(bool enabled);
   static WebEngineArgumentsResult SetArguments(uint32_t argc, char** argv);
   static WebEngineProfilePtr GetDefaultProfile();
   static WebEngineProfilePtr CreateProfile(bool incognito, const char* bundlePath);

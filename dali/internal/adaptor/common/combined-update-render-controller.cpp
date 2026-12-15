@@ -162,7 +162,8 @@ CombinedUpdateRenderController::CombinedUpdateRenderController(AdaptorInternalSe
   mSurfaceResized(0),
   mForceClear(FALSE),
   mUploadWithoutRendering(FALSE),
-  mFirstFrameAfterResume(FALSE)
+  mFirstFrameAfterResume(FALSE),
+  mRenderingStopped(false)
 {
   LOG_EVENT_TRACE;
 
@@ -316,6 +317,22 @@ void CombinedUpdateRenderController::Stop()
   DALI_LOG_RELEASE_INFO("CombinedUpdateRenderController::Stop\n");
 }
 
+void CombinedUpdateRenderController::StopRendering()
+{
+  LOG_EVENT_TRACE;
+
+  mRunning = FALSE;
+
+  {
+    ConditionalWait::ScopedLock lock(mUpdateRenderThreadWaitCondition);
+    mRenderingStopped.store(true, std::memory_order_relaxed);
+    mUpdateRenderRunCount = 0;
+    mSurfaceResized       = 0; // The resize is never rendered, so the thread should not be kept awake for it.
+  }
+
+  DALI_LOG_RELEASE_INFO("CombinedUpdateRenderController::StopRendering\n");
+}
+
 void CombinedUpdateRenderController::RequestUpdate()
 {
   LOG_EVENT_TRACE;
@@ -434,6 +451,12 @@ void CombinedUpdateRenderController::ResizeSurface()
 
   {
     ConditionalWait::ScopedLock lock(mUpdateRenderThreadWaitCondition);
+    if(DALI_UNLIKELY(mRenderingStopped.load(std::memory_order_relaxed)))
+    {
+      // The resize is never rendered.
+      return;
+    }
+
     // Surface is resized and the surface resized count is increased.
     mSurfaceResized = (mSurfaceResized + 1);
 
@@ -523,6 +546,12 @@ int32_t CombinedUpdateRenderController::GetThreadId() const
 void CombinedUpdateRenderController::RunUpdateRenderThread(int numberOfCycles, AnimationProgression animationProgression, UpdateMode updateMode)
 {
   ConditionalWait::ScopedLock lock(mUpdateRenderThreadWaitCondition);
+
+  if(DALI_UNLIKELY(mRenderingStopped.load(std::memory_order_relaxed)))
+  {
+    // No new frame is rendered, so do not wake the thread up.
+    return;
+  }
 
   int32_t oldUpdateRenderRunCount = mUpdateRenderRunCount;
 
@@ -938,7 +967,12 @@ void CombinedUpdateRenderController::UpdateRenderThread()
     graphics.RenderStart();
 
     bool postRenderRequired = false;
-    if((!uploadOnly && updateStatus.RendererAdded()) || updateStatus.NeedsForceRendering() || surfaceResized)
+    if(DALI_UNLIKELY(mRenderingStopped.load(std::memory_order_relaxed)))
+    {
+      // The surface replacement and deletion are still handled, but no new frame is rendered.
+      DALI_LOG_RELEASE_INFO("DALI Rendering skip (rendering stopped)\n");
+    }
+    else if((!uploadOnly && updateStatus.RendererAdded()) || updateStatus.NeedsForceRendering() || surfaceResized)
     {
       postRenderRequired = true;
 

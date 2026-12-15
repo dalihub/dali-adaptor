@@ -29,6 +29,7 @@
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/thread-settings.h>
 #include <dali/devel-api/common/singleton-service.h>
+#include <dali/internal/system/common/locale-context.h>
 #include <dali/internal/text/text-abstraction/font-client-log.h>
 #include <dali/internal/text/text-abstraction/plugin/font-client-plugin-impl.h>
 #include <dali/internal/window-system/common/window-system-impl.h>
@@ -92,11 +93,28 @@ bool gFontPreCacheAvailable = true; ///< Must be changed under gPreCreatedFontCl
 bool gFontPreLoadAvailable  = true; ///< Must be changed under gPreCreatedFontClientMutex
 
 Dali::TextAbstraction::FontClient gPreCreatedFontClient{}; ///< Must be changed under gPreCreatedFontClientMutex
+// Resolve the legacy process fallback on the owning thread, before a worker
+// can lazily create the plugin. Explicit snapshot overloads never call setlocale.
+std::string GetSystemLocaleSnapshot()
+{
+  const auto& locale = Dali::Internal::Adaptor::Locale::GetLocaleName();
+  if(!locale.empty())
+  {
+    // The legacy language getter retains an encoding suffix when no region
+    // separator exists. Preserve it: Fontconfig treats "en.UTF-8" and "en"
+    // differently when merging the startup environment's default language.
+    const auto& language = Dali::Internal::Adaptor::Locale::GetLanguageCode();
+    return language.find('.') != std::string::npos ? language : locale;
+  }
+  const char* processLocale = setlocale(LC_MESSAGES, nullptr);
+  return processLocale ? processLocale : "C";
+}
 } // namespace
 
 FontClient::FontClient()
 : mPlugin(nullptr),
   mFontFileManager(),
+  mSystemLocale(GetSystemLocaleSnapshot()),
   mDpiHorizontal(0),
   mDpiVertical(0)
 {
@@ -143,6 +161,15 @@ Dali::TextAbstraction::FontClient FontClient::Get()
         FONT_LOG_MESSAGE(Dali::Integration::Log::INFO, "Use pre-initialized FontClient\n");
         fontClientHandle = preCreatedFontClient;
         preCreatedFontClient.Reset(); // No longer needed
+
+        // Pre-cache may precede Adaptor's initial locale. Refresh selection
+        // after joining the font threads, preserving FontIds for on-demand restoration.
+        auto&             impl         = GetImplementation(fontClientHandle);
+        const std::string systemLocale = GetSystemLocaleSnapshot();
+        if(impl.mSystemLocale != systemLocale)
+        {
+          impl.ClearCacheOnLocaleChanged(systemLocale);
+        }
       }
       else
       {
@@ -154,6 +181,7 @@ Dali::TextAbstraction::FontClient FontClient::Get()
 
       fontClientHandle.SetDpiFromWindowSystem();
 
+      GetImplementation(fontClientHandle).mFontCacheClearedSignal = std::make_unique<FontCacheClearedSignalType>();
       service.Register(gSingletonTypeInfoId, fontClientHandle);
     }
   }
@@ -381,14 +409,30 @@ void FontClient::ClearCache()
   if(mPlugin)
   {
     mPlugin->ClearCache();
+    if(mFontCacheClearedSignal)
+    {
+      mFontCacheClearedSignal->Emit();
+    }
   }
+}
+
+FontCacheClearedSignalType& FontClient::FontCacheClearedSignal()
+{
+  DALI_ASSERT_ALWAYS(mFontCacheClearedSignal && "Full-clear notification belongs to FontClient::Get()");
+  return *mFontCacheClearedSignal;
 }
 
 void FontClient::ClearCacheOnLocaleChanged()
 {
+  ClearCacheOnLocaleChanged(GetSystemLocaleSnapshot());
+}
+
+void FontClient::ClearCacheOnLocaleChanged(const std::string& locale)
+{
+  mSystemLocale = locale;
   if(mPlugin)
   {
-    mPlugin->ClearCacheOnLocaleChanged();
+    mPlugin->ClearCacheOnLocaleChanged(mSystemLocale);
   }
 }
 
@@ -466,11 +510,11 @@ void FontClient::InitDefaultFontDescription()
   mPlugin->InitDefaultFontDescription();
 }
 
-void FontClient::GetDefaultPlatformFontDescription(FontDescription& fontDescription)
+void FontClient::GetDefaultPlatformFontDescription(FontDescription&   fontDescription,
+                                                   const std::string& language)
 {
   CreatePlugin();
-
-  mPlugin->GetDefaultPlatformFontDescription(fontDescription);
+  mPlugin->GetDefaultPlatformFontDescription(fontDescription, language);
 }
 
 void FontClient::GetDescription(FontId fontId, FontDescription& fontDescription)
@@ -501,28 +545,23 @@ void FontClient::GetSystemFonts(FontList& systemFonts)
   mPlugin->GetSystemFonts(systemFonts);
 }
 
-FontId FontClient::FindDefaultFont(Character       charcode,
-                                   PointSize26Dot6 requestedPointSize,
-                                   bool            preferColor)
+FontId FontClient::FindDefaultFont(Character          character,
+                                   PointSize26Dot6    requestedPointSize,
+                                   bool               preferColor,
+                                   const std::string& language)
 {
   CreatePlugin();
-
-  return mPlugin->FindDefaultFont(charcode,
-                                  requestedPointSize,
-                                  preferColor);
+  return mPlugin->FindDefaultFont(character, requestedPointSize, preferColor, language);
 }
 
-FontId FontClient::FindFallbackFont(Character              charcode,
-                                    const FontDescription& preferredFontDescription,
+FontId FontClient::FindFallbackFont(Character              character,
+                                    const FontDescription& fontDescription,
                                     PointSize26Dot6        requestedPointSize,
-                                    bool                   preferColor)
+                                    bool                   preferColor,
+                                    const std::string&     language)
 {
   CreatePlugin();
-
-  return mPlugin->FindFallbackFont(charcode,
-                                   preferredFontDescription,
-                                   requestedPointSize,
-                                   preferColor);
+  return mPlugin->FindFallbackFont(character, fontDescription, requestedPointSize, preferColor, language);
 }
 
 bool FontClient::IsScalable(const FontPath& path)
@@ -576,14 +615,11 @@ FontId FontClient::GetFontId(const FontPath& path, PointSize26Dot6 requestedPoin
 FontId FontClient::GetFontId(const FontDescription& fontDescription,
                              PointSize26Dot6        requestedPointSize,
                              FaceIndex              faceIndex,
-                             Property::Map*         variationsMapPtr)
+                             Property::Map*         variationsMapPtr,
+                             const std::string&     language)
 {
   CreatePlugin();
-
-  return mPlugin->GetFontId(fontDescription,
-                            requestedPointSize,
-                            faceIndex,
-                            variationsMapPtr);
+  return mPlugin->GetFontId(fontDescription, requestedPointSize, faceIndex, variationsMapPtr, language);
 }
 
 FontId FontClient::GetFontId(const BitmapFont& bitmapFont)
@@ -642,11 +678,11 @@ void FontClient::CreateVectorBlob(FontId fontId, GlyphIndex glyphIndex, VectorBl
   mPlugin->CreateVectorBlob(fontId, glyphIndex, blob, blobLength, nominalWidth, nominalHeight);
 }
 
-const GlyphInfo& FontClient::GetEllipsisGlyph(PointSize26Dot6 requestedPointSize)
+const GlyphInfo& FontClient::GetEllipsisGlyph(PointSize26Dot6    requestedPointSize,
+                                              const std::string& language)
 {
   CreatePlugin();
-
-  return mPlugin->GetEllipsisGlyph(requestedPointSize);
+  return mPlugin->GetEllipsisGlyph(requestedPointSize, language);
 }
 
 bool FontClient::IsColorGlyph(FontId fontId, GlyphIndex glyphIndex)
@@ -803,7 +839,7 @@ void FontClient::CreatePlugin()
   SetDpiFromWindowSystem();
   if(!mPlugin)
   {
-    mPlugin = new Plugin(mFontFileManager, mDpiHorizontal, mDpiVertical);
+    mPlugin = new Plugin(mFontFileManager, mDpiHorizontal, mDpiVertical, mSystemLocale);
   }
 }
 

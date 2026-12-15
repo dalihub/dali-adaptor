@@ -22,9 +22,22 @@
 #include <dali/integration-api/debug.h>
 #include <dali/integration-api/string-utils.h>
 #include <fontconfig/fontconfig.h>
+#include <algorithm>
+#include <cstdlib>
+#include <limits>
+#include <memory>
+#include <new>
+#include <string_view>
+#include <utility>
+
+// Legacy fcfreetype.h does not declare C linkage.
+extern "C" {
+#include <fontconfig/fcfreetype.h>
+}
 
 // INTERNAL INCLUDES
 #include <dali/devel-api/adaptor-framework/environment-variable.h>
+#include <dali/devel-api/text-abstraction/shaping.h>
 #include <dali/internal/system/common/environment-variables.h>
 #include <dali/internal/text/text-abstraction/font-client-impl.h>
 #include <dali/internal/text/text-abstraction/font-client-log.h>
@@ -47,19 +60,9 @@ extern Dali::Integration::Log::Filter* gFontClientLogFilter;
                 FontWeight::Name[fontDescription.weight],                                                                        \
                 FontSlant::Name[fontDescription.slant])
 
-#define FONT_LOG_REQUEST(charcode, requestedPointSize, preferColor) \
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General,               \
-                "           character : %p\n"                       \
-                "  requestedPointSize : %d\n"                       \
-                "         preferColor : %s\n",                      \
-                charcode,                                           \
-                requestedPointSize,                                 \
-                (preferColor ? "true" : "false"))
-
 #else
 
 #define FONT_LOG_DESCRIPTION(fontDescription, prefix)
-#define FONT_LOG_REQUEST(charcode, requestedPointSize, preferColor)
 
 #endif
 
@@ -179,106 +182,340 @@ _FcFontSet* GetFcFontSet(FcConfig* fontConfig)
   return fontset;
 }
 
-/**
- * @brief Helper for GetDefaultFonts etc.
- *
- * @note CharacterSetList is a vector of FcCharSet that are reference counted. It's needed to call FcCharSetDestroy to decrease the reference counter.
- *
- * @param[in] fontConfig A handle to a FontConfig library instance.
- * @param[in] fontDescription A font description.
- * @param[out] fontList A list of the fonts which are a close match for fontDescription.
- * @param[out] characterSetList A list of character sets which are a close match for fontDescription.
- */
-void SetFontList(FcConfig* fontConfig, const FontDescription& fontDescription, FontList& fontList, CharacterSetList& characterSetList)
+// Preserve the public FontDescription contract while moving its members.
+void SwapDescriptions(FontDescription& left, FontDescription& right) noexcept
 {
-  DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
-  fontList.clear();
+  left.path.swap(right.path);
+  left.family.swap(right.family);
+  std::swap(left.width, right.width);
+  std::swap(left.weight, right.weight);
+  std::swap(left.slant, right.slant);
+  std::swap(left.type, right.type);
+}
 
-  FcPattern* fontFamilyPattern = CreateFontFamilyPattern(fontConfig, fontDescription); // Creates a pattern that needs to be destroyed by calling FcPatternDestroy.
-
-  FcResult result = FcResultMatch;
-
-  // Match the pattern.
-  FcFontSet* fontSet = FcFontSort(fontConfig,
-                                  fontFamilyPattern,
-                                  false /* don't trim */,
-                                  nullptr,
-                                  &result); // FcFontSort creates a font set that needs to be destroyed by calling FcFontSetDestroy.
-
-  if(nullptr != fontSet)
+void RegisterCustomFontDirectories(FcConfig* config, const FontPathList& customFontDirectories)
+{
+  for(const auto& path : customFontDirectories)
   {
-    DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  number of fonts found : [%d]\n", fontSet->nfont);
-    // Reserve some space to avoid reallocations.
-    fontList.reserve(fontSet->nfont);
-
-    for(int i = 0u; i < fontSet->nfont; ++i)
+    // Legacy records unsuccessful registrations too. A failed directory must
+    // not make all other fonts unavailable in this configuration.
+    if(!FcConfigAppFontAddDir(config, reinterpret_cast<const FcChar8*>(path.c_str())))
     {
-      FcPattern* fontPattern = fontSet->fonts[i];
-
-      FontPath path;
-
-      // Skip fonts with no path
-      if(GetFcString(fontPattern, FC_FILE, path))
-      {
-        // Retrieve the character set. Need to call FcCharSetDestroy to free the resources.
-        FcCharSet* characterSet = nullptr;
-        FcPatternGetCharSet(fontPattern, FC_CHARSET, 0u, &characterSet);
-
-        // Increase the reference counter of the character set.
-        characterSetList.PushBack(FcCharSetCopy(characterSet));
-
-        fontList.push_back(FontDescription());
-        FontDescription& newFontDescription = fontList.back();
-
-        newFontDescription.path = std::move(path);
-
-        int width  = 0;
-        int weight = 0;
-        int slant  = 0;
-        GetFcString(fontPattern, FC_FAMILY, newFontDescription.family);
-        GetFcInt(fontPattern, FC_WIDTH, width);
-        GetFcInt(fontPattern, FC_WEIGHT, weight);
-        GetFcInt(fontPattern, FC_SLANT, slant);
-        newFontDescription.width  = IntToWidthType(width);
-        newFontDescription.weight = IntToWeightType(weight);
-        newFontDescription.slant  = IntToSlantType(slant);
-
-        FONT_LOG_DESCRIPTION(newFontDescription, "new font");
-      }
+      DALI_LOG_ERROR("Could not register custom font directory in font config: %s\n", path.c_str());
     }
-
-    // Destroys the font set created by FcFontSort.
-    FcFontSetDestroy(fontSet);
   }
-  else
+}
+
+/**
+ * @brief Loads the existing configuration with request-language substitution before its rules.
+ * @param[in] customFontDirectories Registered application font directories.
+ * @return An owned configuration, or null on failure.
+ */
+FcConfig* CreateFontConfig(const FontPathList& customFontDirectories)
+{
+#if FC_VERSION >= 21205
+  // The explicit-language marker selects requests whose dali_language replaces
+  // the entire lang (font matching) and namelang (localized names) preferences.
+  // Register this rule first so platform rules see the requested language after
+  // Fontconfig merges process defaults. System-default requests bypass this rule.
+  static const FcChar8 normalization[] = R"XML(<?xml version="1.0"?>
+<fontconfig><match target="pattern">
+  <test name="dali_explicit_language" compare="eq"><bool>true</bool></test>
+  <edit name="lang" mode="assign_replace"><name>dali_language</name></edit>
+  <edit name="namelang" mode="assign_replace"><name>dali_language</name></edit>
+</match></fontconfig>)XML";
+#endif
+  FcConfig* config = FcConfigCreate();
+  if(!config)
   {
-    DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  No fonts found.\n");
+    return nullptr;
   }
-
-  // Destroys the pattern created by FcPatternCreate in CreateFontFamilyPattern.
-  FcPatternDestroy(fontFamilyPattern);
+  bool loaded =
+#if FC_VERSION >= 21205
+    FcConfigParseAndLoadFromMemory(config, normalization, FcTrue) &&
+#endif
+    FcConfigParseAndLoad(config, nullptr, FcTrue);
+  RegisterCustomFontDirectories(config, customFontDirectories);
+  if(!loaded || !FcConfigBuildFonts(config))
+  {
+    FcConfigDestroy(config);
+    return nullptr;
+  }
+  return config;
 }
 
 } // namespace
 
-FontClient::Plugin::CacheHandler::FallbackCacheItem::FallbackCacheItem(FontDescription&& font, FontList* initFallbackFonts, CharacterSetList* initCharacterSets)
-: fontDescription{std::move(font)},
-  fallbackFonts{initFallbackFonts},
-  characterSets{initCharacterSets}
+FontClient::Plugin::CacheHandler::FallbackCandidate::~FallbackCandidate()
+{
+  if(characterSet)
+  {
+    FcCharSetDestroy(characterSet);
+  }
+}
+
+FontClient::Plugin::CacheHandler::FallbackCandidate::FallbackCandidate(FallbackCandidate&& other) noexcept
+{
+  *this = std::move(other);
+}
+
+FontClient::Plugin::CacheHandler::FallbackCandidate&
+FontClient::Plugin::CacheHandler::FallbackCandidate::operator=(FallbackCandidate&& other) noexcept
+{
+  SwapDescriptions(description, other.description);
+  std::swap(characterSet, other.characterSet);
+  std::swap(hash, other.hash);
+  std::swap(references, other.references);
+  std::swap(next, other.next);
+  return *this;
+}
+
+FontClient::Plugin::CacheHandler::FontSelectionQuery::FontSelectionQuery(const FontDescription& description,
+                                                                         const std::string&     requestLanguage)
+: language(requestLanguage),
+  family(description.family),
+  width(description.width),
+  weight(description.weight),
+  slant(description.slant)
 {
 }
 
-FontClient::Plugin::CacheHandler::FontDescriptionCacheItem::FontDescriptionCacheItem(const FontDescription& initFontDescription,
-                                                                                     FontDescriptionId      initIndex)
-: fontDescription{initFontDescription},
-  index{initIndex}
+FontClient::Plugin::CacheHandler::FallbackCacheItem::FallbackCacheItem(const FontDescription& description,
+                                                                       const std::string&     requestLanguage)
+: query(description, requestLanguage)
 {
 }
 
-FontClient::Plugin::CacheHandler::FontDescriptionCacheItem::FontDescriptionCacheItem(FontDescription&& initFontDescription,
-                                                                                     FontDescriptionId initIndex)
-: fontDescription{std::move(initFontDescription)},
-  index{initIndex}
+FontClient::Plugin::CacheHandler::FallbackCacheItem::FallbackCacheItem(FallbackCacheItem&& other) noexcept
+{
+  *this = std::move(other);
+}
+
+FontClient::Plugin::CacheHandler::FallbackCacheItem&
+FontClient::Plugin::CacheHandler::FallbackCacheItem::operator=(FallbackCacheItem&& other) noexcept
+{
+  std::swap(query, other.query);
+  fallbackFonts.swap(other.fallbackFonts);
+  return *this;
+}
+
+void FontClient::Plugin::CacheHandler::RehashFallbackCandidates(size_t bucketCount)
+{
+  // Allocation completes before any live chain is changed. No allocation occurs in the loop.
+  std::vector<FallbackCandidateId> buckets(bucketCount, 0u);
+  for(size_t index = 0u; index < mFallbackCandidates.size(); ++index)
+  {
+    auto& candidate = mFallbackCandidates[index];
+    if(candidate.references)
+    {
+      auto& bucket   = buckets[candidate.hash & (bucketCount - 1u)];
+      candidate.next = bucket;
+      bucket         = static_cast<FallbackCandidateId>(index + 1u);
+    }
+  }
+  mFallbackCandidateBuckets.swap(buckets);
+}
+
+FallbackCandidateId FontClient::Plugin::CacheHandler::RegisterFallbackCandidate(const char*           path,
+                                                                                const char*           family,
+                                                                                FontWidth::Type       width,
+                                                                                FontWeight::Type      weight,
+                                                                                FontSlant::Type       slant,
+                                                                                FontDescription::Type type,
+                                                                                FcCharSet*            characterSet)
+{
+  if(!characterSet)
+  {
+    return 0u;
+  }
+  // Hash borrowed strings, not temporary FontDescriptions. Coverage equality is only
+  // needed after the complete description matches; pointer equality is a fast path.
+  size_t hash = std::hash<std::string_view>{}(path);
+  for(auto value : {std::hash<std::string_view>{}(family), size_t(width), size_t(weight), size_t(slant), size_t(type)})
+  {
+    hash ^= value + 0x9e3779b9u + (hash << 6u) + (hash >> 2u);
+  }
+  if(!mFallbackCandidateBuckets.empty())
+  {
+    for(auto id = mFallbackCandidateBuckets[hash & (mFallbackCandidateBuckets.size() - 1u)]; id; id = mFallbackCandidates[id - 1u].next)
+    {
+      auto&       candidate   = mFallbackCandidates[id - 1u];
+      const auto& description = candidate.description;
+      if(candidate.hash == hash && description.path == path && description.family == family &&
+         description.width == width && description.weight == weight && description.slant == slant && description.type == type &&
+         (candidate.characterSet == characterSet || FcCharSetEqual(candidate.characterSet, characterSet)))
+      {
+        if(candidate.references == std::numeric_limits<uint32_t>::max())
+        {
+          throw std::bad_alloc();
+        }
+        ++candidate.references;
+        return id;
+      }
+    }
+  }
+
+  if(!mFreeFallbackCandidate && mFallbackCandidates.size() >= std::numeric_limits<FallbackCandidateId>::max())
+  {
+    throw std::bad_alloc();
+  }
+  if((size_t(mLiveFallbackCandidates) + 1u) * 4u > mFallbackCandidateBuckets.size() * 3u)
+  {
+    RehashFallbackCandidates(mFallbackCandidateBuckets.empty() ? 32u : mFallbackCandidateBuckets.size() * 2u);
+  }
+  FallbackCandidate candidate;
+  candidate.description.path   = path;
+  candidate.description.family = family;
+  candidate.description.width  = width;
+  candidate.description.weight = weight;
+  candidate.description.slant  = slant;
+  candidate.description.type   = type;
+  candidate.characterSet       = FcCharSetCopy(characterSet);
+  if(!candidate.characterSet)
+  {
+    return 0u;
+  }
+  candidate.hash         = hash;
+  candidate.references   = 1u;
+  auto& bucket           = mFallbackCandidateBuckets[hash & (mFallbackCandidateBuckets.size() - 1u)];
+  candidate.next         = bucket;
+  FallbackCandidateId id = mFreeFallbackCandidate;
+  if(id)
+  {
+    auto& slot             = mFallbackCandidates[id - 1u];
+    mFreeFallbackCandidate = slot.next;
+    slot                   = std::move(candidate);
+  }
+  else
+  {
+    // The internal noexcept move transfers strings and the charset reference during growth.
+    mFallbackCandidates.emplace_back(std::move(candidate));
+    id = static_cast<FallbackCandidateId>(mFallbackCandidates.size());
+  }
+  bucket = id;
+  ++mLiveFallbackCandidates;
+  return id;
+}
+
+void FontClient::Plugin::CacheHandler::ReleaseFallbackCandidate(FallbackCandidateId id)
+{
+  auto& candidate = mFallbackCandidates[id - 1u];
+  DALI_ASSERT_DEBUG(candidate.references != 0u);
+  if(--candidate.references)
+  {
+    return;
+  }
+  auto* link = &mFallbackCandidateBuckets[candidate.hash & (mFallbackCandidateBuckets.size() - 1u)];
+  while(*link != id)
+  {
+    link = &mFallbackCandidates[*link - 1u].next;
+  }
+  *link = candidate.next;
+  FcCharSetDestroy(candidate.characterSet);
+  candidate.characterSet = nullptr;
+  // Clear must relinquish large string buffers; clear() alone would retain them in free slots.
+  // Default strings and their swaps do not allocate; valid-list rollback cannot throw.
+  FontDescription empty;
+  SwapDescriptions(candidate.description, empty);
+  candidate.next         = mFreeFallbackCandidate;
+  mFreeFallbackCandidate = id;
+  --mLiveFallbackCandidates;
+}
+
+void FontClient::Plugin::CacheHandler::ReleaseFallbackList(FallbackFontList& fonts) noexcept
+{
+  for(auto id : fonts)
+  {
+    ReleaseFallbackCandidate(id);
+  }
+  fonts.clear();
+}
+
+void FontClient::Plugin::CacheHandler::CopyDefaultFonts(FontList& fonts) const
+{
+  // As with the original FontList assignment, reuse the caller's vector and
+  // string buffers. The output remains an independent copy of the descriptions.
+  fonts.resize(mDefaultFonts.size());
+  for(size_t index = 0u; index < mDefaultFonts.size(); ++index)
+  {
+    fonts[index] = mFallbackCandidates[mDefaultFonts[index] - 1u].description;
+  }
+}
+
+bool FontClient::Plugin::CacheHandler::SetFontList(FcConfig*              config,
+                                                   const FontDescription& description,
+                                                   FallbackFontList&      fonts,
+                                                   const std::string&     locale,
+                                                   bool                   explicitLanguage)
+{
+  std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> pattern(
+    CreateFontFamilyPattern(config, description, locale, explicitLanguage), &FcPatternDestroy);
+  if(!pattern)
+  {
+    return false;
+  }
+  FcResult                                                result = FcResultMatch;
+  std::unique_ptr<FcFontSet, decltype(&FcFontSetDestroy)> set(
+    FcFontSort(config, pattern.get(), false, nullptr, &result), &FcFontSetDestroy);
+  if(!set)
+  {
+    return false;
+  }
+  // After this reserve, recording an acquired reference cannot throw.
+  fonts.reserve(fonts.size() + static_cast<FallbackFontList::size_type>(set->nfont));
+  for(int index = 0; index < set->nfont; ++index)
+  {
+    FcPattern*     font            = set->fonts[index];
+    int            faceIndex       = 0;
+    const FcResult faceIndexResult = FcPatternGetInteger(font, FC_INDEX, 0, &faceIndex);
+    // Skip known unsupported faces before their coverage enters the candidate pool.
+    // Preserve legacy SystemDefault handling when the face index is unavailable.
+    if((faceIndexResult == FcResultMatch && faceIndex != 0) ||
+       (explicitLanguage && faceIndexResult != FcResultMatch))
+    {
+      continue;
+    }
+    FcChar8* path = nullptr;
+    if(FcPatternGetString(font, FC_FILE, 0, &path) != FcResultMatch)
+    {
+      continue;
+    }
+    FcCharSet*     characterSet  = nullptr;
+    const FcResult charsetResult = FcPatternGetCharSet(font, FC_CHARSET, 0, &characterSet);
+    if(charsetResult == FcResultNoMatch || charsetResult == FcResultNoId)
+    {
+      // A candidate without coverage cannot answer this query. Other errors
+      // still fail the transaction rather than publishing a partial list.
+      continue;
+    }
+    if(charsetResult != FcResultMatch || !characterSet)
+    {
+      return false;
+    }
+    FcChar8* family = nullptr;
+    FcPatternGetString(font, FC_FAMILY, 0, &family);
+    int width = 0, weight = 0, slant = 0;
+    GetFcInt(font, FC_WIDTH, width);
+    GetFcInt(font, FC_WEIGHT, weight);
+    GetFcInt(font, FC_SLANT, slant);
+    auto id = RegisterFallbackCandidate(reinterpret_cast<const char*>(path),
+                                        family ? reinterpret_cast<const char*>(family) : "",
+                                        IntToWidthType(width), IntToWeightType(weight), IntToSlantType(slant),
+                                        FontDescription::INVALID, characterSet);
+    if(!id)
+    {
+      return false;
+    }
+    fonts.push_back(id);
+  }
+  return true;
+}
+
+FontClient::Plugin::CacheHandler::FontDescriptionCacheItem::FontDescriptionCacheItem(const FontDescription& description,
+                                                                                     FontDescriptionId      initIndex,
+                                                                                     const std::string&     language)
+: query(description, language),
+  index(initIndex)
 {
 }
 
@@ -292,8 +529,9 @@ FontClient::Plugin::CacheHandler::FontDescriptionSizeCacheKey::FontDescriptionSi
 }
 
 // CacheHandler
-FontClient::Plugin::CacheHandler::CacheHandler()
+FontClient::Plugin::CacheHandler::CacheHandler(const std::string& systemLocale)
 : mFontConfig(nullptr),
+  mSystemLocale(systemLocale.empty() ? "C" : systemLocale),
   mDefaultFontDescription(),
   mSystemFonts(),
   mDefaultFonts(),
@@ -309,12 +547,11 @@ FontClient::Plugin::CacheHandler::CacheHandler()
   mFontFaceManager(new FontFaceManager(GetMaxNumberOfFaceSizeCache())),
   mGlyphCacheManager(new GlyphCacheManager(GetMaxNumberOfGlyphCache())),
   mColorGlyphColrRasterizer(new ColorGlyphColrRasterizer()),
-  mLatestFoundFontDescription(),
-  mLatestFoundFontDescriptionId(0u),
   mLatestFoundCacheKey(0, 0, 0u),
   mLatestFoundCacheIndex(0u),
   mFontCacheCount(0u),
-  mDefaultFontDescriptionCached(false)
+  mDefaultFontDescriptionCached(false),
+  mDefaultFontsCached(false)
 {
 }
 
@@ -330,6 +567,8 @@ FontClient::Plugin::CacheHandler::~CacheHandler()
 
 void FontClient::Plugin::CacheHandler::ClearCache()
 {
+  mFontConfigReloadNeeded = true;
+  mLatestValidatedFont    = std::numeric_limits<size_t>::max();
   // delete cached glyph informations before clear mFontFaceCache.
   mGlyphCacheManager->ClearCache();
 
@@ -342,17 +581,20 @@ void FontClient::Plugin::CacheHandler::ClearCache()
   mDefaultFontDescription = FontDescription();
 
   mSystemFonts.clear();
-  mDefaultFonts.clear();
-
-  DestroyCharacterSets(mDefaultFontCharacterSets);
-  mDefaultFontCharacterSets.Clear();
+  ReleaseFallbackList(mDefaultFonts);
 
   ClearFallbackCache();
   mFallbackCache.clear();
+  mFallbackCandidates.clear();
+  std::fill(mFallbackCandidateBuckets.begin(), mFallbackCandidateBuckets.end(), 0u);
+  mFreeFallbackCandidate  = 0u;
+  mLiveFallbackCandidates = 0u;
 
+  mFontIdentityCache.clear();
+  mFontFileMetadata.clear();
   mFontIdCache.clear();
+  mLatestUsedFont = std::numeric_limits<FontCacheIndex>::max();
 
-  ClearCharacterSetFromFontFaceCache();
   mFontFaceCache.clear();
 
   mValidatedFontCache.clear();
@@ -368,65 +610,83 @@ void FontClient::Plugin::CacheHandler::ClearCache()
   mEmbeddedItemCache.clear();
   mBitmapFontCache.clear();
 
-  mLatestFoundFontDescription.family.clear();
   mLatestFoundCacheKey = FontDescriptionSizeCacheKey(0, 0, 0u);
 
-  mFontCacheCount               = 0u;
   mDefaultFontDescriptionCached = false;
+  mDefaultFontsCached           = false;
 }
 
-void FontClient::Plugin::CacheHandler::ClearCacheOnLocaleChanged()
+void FontClient::Plugin::CacheHandler::ClearCacheOnLocaleChanged(const std::string& systemLocale)
 {
-  // delete cached glyph informations before clear mFontFaceCache.
+  mSystemLocale                 = systemLocale.empty() ? "C" : systemLocale;
+  mDefaultFontDescription       = FontDescription();
+  mDefaultFontDescriptionCached = false;
+  ClearSelectionCache(true);
+
+  // FontIds and their reconstruction metadata outlive the physical working set.
+  // Drop face-keyed data and proxy callbacks before releasing FT_Size/FT_Face.
   mGlyphCacheManager->ClearCache();
-
-  // clear COLRv1 rasterizer caches before FontFaceManager clears FT_Face entries
   mColorGlyphColrRasterizer->ClearCache();
-
-  // delete cached face informations before clear mFontFaceCache.
+  mFontFaceCache.clear();
   mFontFaceManager->ClearCache();
 
-  mDefaultFontDescription = FontDescription();
-
-  mSystemFonts.clear();
-  mDefaultFonts.clear();
-
-  DestroyCharacterSets(mDefaultFontCharacterSets);
-  mDefaultFontCharacterSets.Clear();
-
-  ClearFallbackCache();
-  mFallbackCache.clear();
-
-  mFontIdCache.clear();
-  mFontIdCache.rehash(0);
-
-  ClearCharacterSetFromFontFaceCache();
-  mFontFaceCache.clear();
-  mFontFaceCache.rehash(0);
-
-  mValidatedFontCache.clear();
-  mFontDescriptionCache.clear();
-
-  DestroyCharacterSets(mCharacterSetCache);
-  mCharacterSetCache.Clear();
-
-  mFontDescriptionSizeCache.Clear();
-
-  mEllipsisCache.clear();
-  mPixelBufferCache.clear();
-  mEmbeddedItemCache.clear();
-  mBitmapFontCache.clear();
-
-  mLatestFoundFontDescription.family.clear();
+  mLatestUsedFont      = std::numeric_limits<FontCacheIndex>::max();
   mLatestFoundCacheKey = FontDescriptionSizeCacheKey(0, 0, 0u);
+}
 
-  mFontCacheCount               = 0u;
-  mDefaultFontDescriptionCached = false;
+void FontClient::Plugin::CacheHandler::ClearSelectionCache(bool systemOnly)
+{
+  // Registering an app font refreshes the candidates but keeps the resolved platform default.
+  mDefaultFontsCached = false;
+  ReleaseFallbackList(mDefaultFonts);
+
+  // Erase compacts vector indices, including those of retained explicit queries.
+  mLatestValidatedFont = std::numeric_limits<size_t>::max();
+  mValidatedFontCache.erase(std::remove_if(mValidatedFontCache.begin(), mValidatedFontCache.end(),
+                                           [systemOnly](const FontDescriptionCacheItem& item)
+  { return !systemOnly || item.query.language.empty(); }),
+                            mValidatedFontCache.end());
+  // Release removed lists before compaction so swap-based moves find empty destinations.
+  for(auto& item : mFallbackCache)
+  {
+    if(!systemOnly || item.query.language.empty())
+    {
+      ReleaseFallbackList(item.fallbackFonts);
+    }
+  }
+  mFallbackCache.erase(std::remove_if(mFallbackCache.begin(), mFallbackCache.end(),
+                                      [systemOnly](const FallbackCacheItem& item)
+  { return !systemOnly || item.query.language.empty(); }),
+                       mFallbackCache.end());
+  mEllipsisCache.erase(std::remove_if(mEllipsisCache.begin(), mEllipsisCache.end(),
+                                      [systemOnly](const EllipsisItem& item)
+  { return !systemOnly || item.language.empty(); }),
+                       mEllipsisCache.end());
+  for(size_t index = 0u; index < mEllipsisCache.size(); ++index)
+  {
+    mEllipsisCache[index].index = static_cast<EllipsisCacheIndex>(index);
+  }
+  // No candidate ID remains reachable after the last list is released.
+  if(mLiveFallbackCandidates == 0u)
+  {
+    std::vector<FallbackCandidate>().swap(mFallbackCandidates);
+    std::vector<FallbackCandidateId>().swap(mFallbackCandidateBuckets);
+    mFreeFallbackCandidate = 0u;
+  }
+  if(mFallbackCache.empty())
+  {
+    std::vector<FallbackCacheItem>().swap(mFallbackCache);
+  }
 }
 
 void FontClient::Plugin::CacheHandler::ResetSystemDefaults()
 {
+  // A font/configuration change can affect both system and explicit selections.
+  mDefaultFontDescription       = FontDescription();
   mDefaultFontDescriptionCached = false;
+  ClearSelectionCache(false);
+  mSystemFonts.clear();
+  mFontConfigReloadNeeded = true;
 }
 
 // Clear cache area
@@ -435,17 +695,7 @@ void FontClient::Plugin::CacheHandler::ClearFallbackCache()
 {
   for(auto& item : mFallbackCache)
   {
-    if(nullptr != item.fallbackFonts)
-    {
-      delete item.fallbackFonts;
-    }
-
-    if(nullptr != item.characterSets)
-    {
-      // Free the resources allocated by the FcCharSet objects in the 'characterSets' vector.
-      DestroyCharacterSets(*item.characterSets);
-      delete item.characterSets;
-    }
+    ReleaseFallbackList(item.fallbackFonts);
   }
 }
 
@@ -458,61 +708,11 @@ void FontClient::Plugin::CacheHandler::ClearCharacterSetFromFontFaceCache()
   }
 }
 
-void FontClient::Plugin::CacheHandler::ClearCharacterSet()
-{
-  // Decrease the reference counter and eventually free the resources allocated by FcCharSet objects.
-  DestroyCharacterSets(mDefaultFontCharacterSets);
-  DestroyCharacterSets(mCharacterSetCache);
-  mDefaultFontCharacterSets.Clear();
-  mCharacterSetCache.Clear();
-
-  for(auto& item : mFallbackCache)
-  {
-    // Decrease the reference counter and eventually free the resources allocated by FcCharSet objects.
-    DestroyCharacterSets(*item.characterSets);
-
-    delete item.characterSets;
-    item.characterSets = nullptr;
-  }
-
-  // Set the character set pointer as null. Will be created again the next time IsCharacterSupportedByFont()
-  ClearCharacterSetFromFontFaceCache();
-}
-
-void FontClient::Plugin::CacheHandler::CreateCharacterSet()
-{
-  for(const auto& description : mDefaultFonts)
-  {
-    mDefaultFontCharacterSets.PushBack(FcCharSetCopy(CreateCharacterSetFromDescription(mFontConfig, description)));
-  }
-
-  for(const auto& description : mFontDescriptionCache)
-  {
-    mCharacterSetCache.PushBack(FcCharSetCopy(CreateCharacterSetFromDescription(mFontConfig, description)));
-  }
-
-  for(auto& item : mFallbackCache)
-  {
-    if(nullptr != item.fallbackFonts)
-    {
-      if(nullptr == item.characterSets)
-      {
-        item.characterSets = new CharacterSetList;
-      }
-
-      for(const auto& description : *(item.fallbackFonts))
-      {
-        item.characterSets->PushBack(FcCharSetCopy(CreateCharacterSetFromDescription(mFontConfig, description)));
-      }
-    }
-  }
-}
-
 // System / Default
 
 void FontClient::Plugin::CacheHandler::InitSystemFonts()
 {
-  if(mSystemFonts.empty())
+  if(GetFontConfig() && mSystemFonts.empty())
   {
     FcFontSet* fontSet = GetFcFontSet(mFontConfig); // Creates a FcFontSet that needs to be destroyed by calling FcFontSetDestroy.
 
@@ -560,138 +760,100 @@ void FontClient::Plugin::CacheHandler::InitSystemFonts()
 
 void FontClient::Plugin::CacheHandler::InitDefaultFonts()
 {
-  if(mDefaultFonts.empty())
+  if(!mDefaultFontsCached)
   {
+    InitDefaultFontDescription();
+    if(!GetFontConfig())
+    {
+      return;
+    }
     FontDescription fontDescription;
     fontDescription.family = DefaultFontFamily(); // todo This could be set to the Platform font
     fontDescription.width  = DefaultFontWidth();
     fontDescription.weight = DefaultFontWeight();
     fontDescription.slant  = DefaultFontSlant();
-    SetFontList(mFontConfig, fontDescription, mDefaultFonts, mDefaultFontCharacterSets);
+    FallbackFontList fonts;
+    auto             release = [this](FallbackFontList* list)
+    { ReleaseFallbackList(*list); };
+    std::unique_ptr<FallbackFontList, decltype(release)> rollback(&fonts, release);
+    if(SetFontList(mFontConfig, fontDescription, fonts, mSystemLocale, false))
+    {
+      mDefaultFonts.swap(fonts);
+      mDefaultFontsCached = true;
+    }
   }
 }
 
 void FontClient::Plugin::CacheHandler::InitDefaultFontDescription()
 {
-  if(!mDefaultFontDescriptionCached)
+  if(mDefaultFontDescriptionCached)
   {
+    return;
+  }
+
+  if(!GetFontConfig())
+  {
+    return;
+  }
+
+  // Preserve the platform-default query's empty family/style contract. An empty
+  // FC_FAMILY value would be a different Fontconfig query from an absent value.
+  std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> pattern(FcPatternCreate(), &FcPatternDestroy);
+  // The legacy platform-default query also leaves language absent. Supplying
+  // an explicit language here changes family rules before default substitution.
+  if(!pattern || !FcConfigSubstitute(mFontConfig, pattern.get(), FcMatchPattern))
+  {
+    return;
+  }
+  FcDefaultSubstitute(pattern.get());
+  FontDescription description;
+  FcCharSet*      characterSet = nullptr;
+  if(MatchFontDescriptionToPattern(mFontConfig, pattern.get(), description, &characterSet, false))
+  {
+    std::unique_ptr<FcCharSet, decltype(&FcCharSetDestroy)> characterSetOwner(characterSet, &FcCharSetDestroy);
+    description.type                      = FontDescription::FACE_FONT;
+    const FontDescriptionId descriptionId = CachePhysicalDescription(description, characterSet);
+    CacheValidateFont(description, descriptionId, {});
+    mDefaultFontDescription       = description;
     mDefaultFontDescriptionCached = true;
-
-    // Clear any font config stored info in the caches.
-    ClearCharacterSet();
-
-    // FcInitBringUptoDate did not seem to reload config file as was still getting old default font.
-    // FcInitReinitialize resets global Fonconfig state and cache, which can cause race conditions or double free.
-    // FcInitLoadConfigAndFonts sets the current default configuration for the library, which is specific to the calling process.
-    if(mFontConfig)
-    {
-      FcConfigDestroy(mFontConfig);
-    }
-    mFontConfig = FcInitLoadConfigAndFonts();
-
-    if(mFontConfig)
-    {
-      for(auto& path : mCustomFontDirectories)
-      {
-        FcConfigAppFontAddDir(mFontConfig, reinterpret_cast<const FcChar8*>(path.c_str()));
-      }
-    }
-    else
-    {
-      DALI_LOG_ERROR("Can't init font config library\n");
-    }
-
-    FcPattern* matchPattern = FcPatternCreate(); // Creates a pattern that needs to be destroyed by calling FcPatternDestroy.
-
-    if(nullptr != matchPattern)
-    {
-      FcConfigSubstitute(mFontConfig, matchPattern, FcMatchPattern);
-      FcDefaultSubstitute(matchPattern);
-
-      FcCharSet* characterSet = nullptr;
-      bool       matched      = MatchFontDescriptionToPattern(mFontConfig, matchPattern, mDefaultFontDescription, &characterSet);
-
-      // Caching the default font description
-      if(matched)
-      {
-        // Copy default font description info.
-        // Due to the type changed, we need to make some temperal font description.
-        FontDescription tempFontDescription = mDefaultFontDescription;
-
-        // Add the path to the cache.
-        tempFontDescription.type = FontDescription::FACE_FONT;
-        mFontDescriptionCache.push_back(tempFontDescription);
-
-        // Set the index to the vector of paths to font file names.
-        const FontDescriptionId fontDescriptionId = static_cast<FontDescriptionId>(mFontDescriptionCache.size());
-
-        FONT_LOG_DESCRIPTION(tempFontDescription, "default platform font");
-        DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  default font fontDescriptionId : %d\n", fontDescriptionId);
-
-        // Cache the index and the matched font's description.
-        CacheValidateFont(std::move(tempFontDescription), fontDescriptionId);
-      }
-      else
-      {
-        DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  default font validation failed for font [%s]\n", mDefaultFontDescription.family.c_str());
-      }
-
-      // Decrease the reference counter of the character set as it's not stored.
-      // Note. the cached default font description will increase reference counter by
-      // mFontDescriptionCache in CreateCharacterSet(). So we can decrease reference counter here.
-      FcCharSetDestroy(characterSet);
-
-      // Destroys the pattern created.
-      FcPatternDestroy(matchPattern);
-    }
-
-    // Create again the character sets as they are not valid after FcInitLoadConfigAndFonts()
-    CreateCharacterSet();
   }
 }
 
 // Validate
 
 bool FontClient::Plugin::CacheHandler::FindValidatedFont(const FontDescription& fontDescription,
-                                                         FontDescriptionId&     fontDescriptionId)
+                                                         FontDescriptionId&     fontDescriptionId,
+                                                         const std::string&     language)
 {
   DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
   DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  number of validated fonts in the cache : %zu\n", mValidatedFontCache.size());
 
   fontDescriptionId = 0u;
 
-  // Fast cut if inputed family is empty.
-  if(DALI_UNLIKELY(fontDescription.family.empty()))
+  // An explicit language can select a font even when the family is empty.
+  if(DALI_UNLIKELY(fontDescription.family.empty() && language.empty()))
   {
     DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  validated font description not found / fontDescription.family is empty!\n");
     return false;
   }
 
-  // Heuristic optimize code : Compare with latest found item.
-  if((fontDescription.width == mLatestFoundFontDescription.width) &&
-     (fontDescription.weight == mLatestFoundFontDescription.weight) &&
-     (fontDescription.slant == mLatestFoundFontDescription.slant) &&
-     (fontDescription.family == mLatestFoundFontDescription.family))
+  if(mLatestValidatedFont < mValidatedFontCache.size())
   {
-    fontDescriptionId = mLatestFoundFontDescriptionId;
-
-    DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  validated font description same as latest, id : %d\n", fontDescriptionId);
-    return true;
+    const auto& latest = mValidatedFontCache[mLatestValidatedFont];
+    if(latest.query.Matches(fontDescription, language))
+    {
+      fontDescriptionId = latest.index;
+      return true;
+    }
   }
 
-  for(const auto& item : mValidatedFontCache)
+  for(size_t index = 0u; index < mValidatedFontCache.size(); ++index)
   {
-    if((fontDescription.width == item.fontDescription.width) &&
-       (fontDescription.weight == item.fontDescription.weight) &&
-       (fontDescription.slant == item.fontDescription.slant) &&
-       (fontDescription.family == item.fontDescription.family))
+    const auto& item = mValidatedFontCache[index];
+    if(item.query.Matches(fontDescription, language))
     {
-      fontDescriptionId = item.index;
-
-      mLatestFoundFontDescription   = fontDescription;
-      mLatestFoundFontDescriptionId = fontDescriptionId;
-
-      DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  validated font description found, id : %d\n", fontDescriptionId);
+      fontDescriptionId    = item.index;
+      mLatestValidatedFont = index;
       return true;
     }
   }
@@ -701,46 +863,44 @@ bool FontClient::Plugin::CacheHandler::FindValidatedFont(const FontDescription& 
 }
 
 void FontClient::Plugin::CacheHandler::ValidateFont(const FontDescription& fontDescription,
-                                                    FontDescriptionId&     fontDescriptionId)
+                                                    FontDescriptionId&     fontDescriptionId,
+                                                    const std::string&     language)
 {
   DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
   FONT_LOG_DESCRIPTION(fontDescription, "");
 
-  // Create a font pattern.
-  FcPattern* fontFamilyPattern = CreateFontFamilyPattern(mFontConfig, fontDescription);
-
-  FontDescription description;
-
-  FcCharSet* characterSet = nullptr;
-  bool       matched      = MatchFontDescriptionToPattern(mFontConfig, fontFamilyPattern, description, &characterSet);
-  FcPatternDestroy(fontFamilyPattern);
-
-  if(matched && (nullptr != characterSet))
+  fontDescriptionId = 0u;
+  FcConfig* config  = GetFontConfig();
+  if(!config)
   {
-    // Add the path to the cache.
+    return;
+  }
+  FcPattern* pattern =
+    CreateFontFamilyPattern(config, fontDescription, language.empty() ? mSystemLocale : language, !language.empty());
+  if(!pattern)
+  {
+    return;
+  }
+  FontDescription description;
+  FcCharSet*      characterSet = nullptr;
+  const bool      matched      = MatchFontDescriptionToPattern(config, pattern, description, &characterSet, !language.empty());
+  FcPatternDestroy(pattern);
+  if(matched && characterSet)
+  {
     description.type = FontDescription::FACE_FONT;
-    mFontDescriptionCache.push_back(description);
-
-    // Set the index to the vector of paths to font file names.
-    fontDescriptionId = static_cast<FontDescriptionId>(mFontDescriptionCache.size());
-
+    std::unique_ptr<FcCharSet, decltype(&FcCharSetDestroy)> characterSetOwner(characterSet, &FcCharSetDestroy);
+    fontDescriptionId = CachePhysicalDescription(description, characterSet);
     FONT_LOG_DESCRIPTION(description, "matched");
     DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  fontDescriptionId : %d\n", fontDescriptionId);
-
-    // The reference counter of the character set has already been increased in MatchFontDescriptionToPattern.
-    mCharacterSetCache.PushBack(characterSet);
-
-    if((fontDescription.family != description.family) ||
-       (fontDescription.width != description.width) ||
-       (fontDescription.weight != description.weight) ||
-       (fontDescription.slant != description.slant))
+    CacheValidateFont(fontDescription, fontDescriptionId, language);
+    // A physical family alias is only a legacy query shortcut. Explicit ordering
+    // must always be evaluated with the original request and language.
+    if(language.empty() &&
+       (fontDescription.family != description.family || fontDescription.width != description.width ||
+        fontDescription.weight != description.weight || fontDescription.slant != description.slant))
     {
-      // Cache the given font's description if it's different than the matched.
-      CacheValidateFont(FontDescription(fontDescription), fontDescriptionId);
+      CacheValidateFont(description, fontDescriptionId, {});
     }
-
-    // Cache the index and the matched font's description.
-    CacheValidateFont(std::move(description), fontDescriptionId);
   }
   else
   {
@@ -748,71 +908,148 @@ void FontClient::Plugin::CacheHandler::ValidateFont(const FontDescription& fontD
   }
 }
 
-void FontClient::Plugin::CacheHandler::CacheValidateFont(FontDescription&& fontDescription,
-                                                         FontDescriptionId validatedFontId)
+void FontClient::Plugin::CacheHandler::CacheValidateFont(const FontDescription& fontDescription,
+                                                         FontDescriptionId      validatedFontId,
+                                                         const std::string&     language)
 {
-  mValidatedFontCache.emplace_back(FontDescriptionCacheItem(fontDescription, validatedFontId));
+  mValidatedFontCache.emplace_back(fontDescription, validatedFontId, language);
 }
 
 // Fallback
 
 bool FontClient::Plugin::CacheHandler::FindFallbackFontList(const FontDescription& fontDescription,
-                                                            FontList*&             fontList,
-                                                            CharacterSetList*&     characterSetList) const
+                                                            const FallbackFontList*& fontList,
+                                                            const std::string&       language) const
 {
-  DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  number of fallback font lists in the cache : %zu\n", mFallbackCache.size());
-
   fontList = nullptr;
-
   for(const auto& item : mFallbackCache)
   {
-    if(!fontDescription.family.empty() &&
-       (fontDescription.family == item.fontDescription.family) &&
-       (fontDescription.width == item.fontDescription.width) &&
-       (fontDescription.weight == item.fontDescription.weight) &&
-       (fontDescription.slant == item.fontDescription.slant))
+    if((!fontDescription.family.empty() || !language.empty()) && item.query.Matches(fontDescription, language))
     {
-      fontList         = item.fallbackFonts;
-      characterSetList = item.characterSets;
-
-      DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  fallback font list found.\n");
+      fontList = &item.fallbackFonts;
       return true;
     }
   }
-
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  fallback font list not found.\n");
   return false;
 }
 
-void FontClient::Plugin::CacheHandler::CacheFallbackFontList(FontDescription&&  fontDescription,
-                                                             FontList*&         fontList,
-                                                             CharacterSetList*& characterSetList)
+void FontClient::Plugin::CacheHandler::CacheFallbackFontList(const FontDescription&   fontDescription,
+                                                             const FallbackFontList*& fontList,
+                                                             const std::string&       language)
 {
-  DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
-
-  fontList         = new FontList;
-  characterSetList = new CharacterSetList;
-
-  SetFontList(mFontConfig, fontDescription, *fontList, *characterSetList);
+  fontList         = nullptr;
+  FcConfig* config = GetFontConfig();
+  if(!config)
+  {
+    return;
+  }
+  FallbackCacheItem item(fontDescription, language);
+  auto              release = [this](FallbackFontList* list)
+  { ReleaseFallbackList(*list); };
+  std::unique_ptr<FallbackFontList, decltype(release)> rollback(&item.fallbackFonts, release);
+  if(!SetFontList(config, fontDescription, item.fallbackFonts,
+                  language.empty() ? mSystemLocale : language, !language.empty()))
+  {
+    return;
+  }
 #ifdef __APPLE__
   FontDescription appleColorEmoji;
   appleColorEmoji.family = "Apple Color Emoji";
   appleColorEmoji.width  = fontDescription.width;
   appleColorEmoji.weight = fontDescription.weight;
   appleColorEmoji.slant  = fontDescription.slant;
-  FontList         emojiFontList;
-  CharacterSetList emojiCharSetList;
-  SetFontList(mFontConfig, appleColorEmoji, emojiFontList, emojiCharSetList);
-
-  std::move(fontList->begin(), fontList->end(), std::back_inserter(emojiFontList));
-  emojiCharSetList.Insert(emojiCharSetList.End(), characterSetList->Begin(), characterSetList->End());
-  *fontList         = std::move(emojiFontList);
-  *characterSetList = std::move(emojiCharSetList);
+  FallbackFontList                                     emojiFonts;
+  std::unique_ptr<FallbackFontList, decltype(release)> emojiRollback(&emojiFonts, release);
+  // Keep the legacy system-language/index policy using this client's snapshot.
+  if(!SetFontList(config, appleColorEmoji, emojiFonts, mSystemLocale, false))
+  {
+    return;
+  }
+  emojiFonts.insert(emojiFonts.end(), item.fallbackFonts.begin(), item.fallbackFonts.end());
+  item.fallbackFonts.clear(); // Transfer occurrences without acquiring or releasing their references.
+  item.fallbackFonts.swap(emojiFonts);
 #endif
+  // Publish only a complete query on this client's owning thread. Vector allocation
+  // can fail; noexcept item moves preserve the rollback owner's list on failure.
+  mFallbackCache.emplace_back(std::move(item));
+  // Reclaim only complete old queries, after publishing succeeds and before
+  // returning the new borrowed list. Hits never update bookkeeping.
+  size_t orderedBytes = 0u;
+  for(const auto& cached : mFallbackCache)
+  {
+    orderedBytes += cached.fallbackFonts.capacity() * sizeof(FallbackCandidateId);
+  }
+  if(mFallbackCache.size() >= 256u || orderedBytes > 131072u)
+  {
+    size_t removeCount = 0u;
+    while(removeCount + 1u < mFallbackCache.size() &&
+          (mFallbackCache.size() - removeCount > 192u || orderedBytes > 98304u))
+    {
+      auto& list = mFallbackCache[removeCount].fallbackFonts;
+      orderedBytes -= list.capacity() * sizeof(FallbackCandidateId);
+      ReleaseFallbackList(list);
+      ++removeCount;
+    }
+    mFallbackCache.erase(mFallbackCache.begin(), mFallbackCache.begin() + static_cast<decltype(mFallbackCache)::difference_type>(removeCount));
+  }
+  fontList = &mFallbackCache.back().fallbackFonts;
+}
 
-  // Add the font-list to the cache.
-  mFallbackCache.emplace_back(CacheHandler::FallbackCacheItem(std::move(fontDescription), fontList, characterSetList));
+FcConfig* FontClient::Plugin::CacheHandler::GetFontConfig()
+{
+  if(mFontConfigReloadNeeded || !mFontConfig)
+  {
+    FcConfig* config = CreateFontConfig(mCustomFontDirectories);
+    if(!config)
+    {
+      // Use Fontconfig's best-effort defaults until the next explicit reload.
+      // Appending normalization here would run it after the platform rules.
+      config = FcInitLoadConfigAndFonts();
+      if(!config)
+      {
+        return nullptr;
+      }
+      RegisterCustomFontDirectories(config, mCustomFontDirectories);
+    }
+    if(mFontConfig)
+    {
+      FcConfigDestroy(mFontConfig);
+    }
+    mFontConfig             = config;
+    mFontConfigReloadNeeded = false;
+  }
+  return mFontConfig;
+}
+
+FontDescriptionId FontClient::Plugin::CacheHandler::CachePhysicalDescription(const FontDescription& description,
+                                                                             FcCharSet*             characterSet)
+{
+  for(size_t index = 0u; index < mFontDescriptionCache.size(); ++index)
+  {
+    const auto& cached = mFontDescriptionCache[index];
+    if(cached.path == description.path && cached.width == description.width && cached.weight == description.weight &&
+       cached.slant == description.slant)
+    {
+      return static_cast<FontDescriptionId>(index + 1u);
+    }
+  }
+  // Reserve before publishing the parallel description entry. Grow geometrically
+  // so registering distinct physical descriptions does not reallocate per font.
+  if(mCharacterSetCache.Count() == mCharacterSetCache.Capacity())
+  {
+    mCharacterSetCache.Reserve((mCharacterSetCache.Count() + 1u) * 2u);
+  }
+  mFontDescriptionCache.push_back(description);
+  // Fallback candidates have INVALID type until they become physical fonts.
+  mFontDescriptionCache.back().type = FontDescription::FACE_FONT;
+  FcCharSet* reference              = characterSet ? FcCharSetCopy(characterSet) : nullptr;
+  if(characterSet && !reference)
+  {
+    mFontDescriptionCache.pop_back();
+    throw std::bad_alloc();
+  }
+  mCharacterSetCache.PushBack(reference);
+  return static_cast<FontDescriptionId>(mFontDescriptionCache.size());
 }
 
 // Font / FontFace
@@ -828,17 +1065,16 @@ bool FontClient::Plugin::CacheHandler::FindFontByPath(const FontPath& path,
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  requestedPointSize : %d\n", requestedPointSize);
   DALI_LOG_INFO(gFontClientLogFilter, Debug::Verbose, "  number of fonts in the cache : %zu\n", mFontFaceCache.size());
 
-  fontId = 0u;
-  for(const auto& [index, cacheItem] : mFontFaceCache)
+  fontId            = 0u;
+  const auto pathIt = mFontFileMetadata.find(path);
+  if(pathIt != mFontFileMetadata.end())
   {
-    if(cacheItem.mRequestedPointSize == requestedPointSize &&
-       cacheItem.mFaceIndex == faceIndex &&
-       cacheItem.mPath == path &&
-       cacheItem.mVariationsHash == (variationsMapPtr ? variationsMapPtr->GetHash() : 0u))
+    const FontIdentityKey key{&pathIt->first, requestedPointSize, faceIndex,
+                              variationsMapPtr ? variationsMapPtr->GetHash() : 0u};
+    const auto            identity = mFontIdentityCache.find(key);
+    if(identity != mFontIdentityCache.end())
     {
-      fontId = cacheItem.mFontId + 1u;
-
-      DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  font found, id : %d\n", fontId);
+      fontId = identity->second;
       return true;
     }
   }
@@ -871,7 +1107,9 @@ bool FontClient::Plugin::CacheHandler::FindFont(FontDescriptionId fontDescriptio
   auto iter = mFontDescriptionSizeCache.Find(key);
   if(iter != mFontDescriptionSizeCache.End())
   {
-    fontCacheIndex = mFontDescriptionSizeCache.Get(key);
+    fontCacheIndex = mFontDescriptionSizeCache.Get(iter);
+    // Resource reads also update this LRU; their fast path must observe this lookup.
+    mLatestUsedFont = std::numeric_limits<FontCacheIndex>::max();
 
     mLatestFoundCacheKey   = key;
     mLatestFoundCacheIndex = fontCacheIndex;
@@ -886,27 +1124,100 @@ bool FontClient::Plugin::CacheHandler::FindFont(FontDescriptionId fontDescriptio
 
 void FontClient::Plugin::CacheHandler::CacheFontDescriptionSize(FontDescriptionId fontDescriptionId, PointSize26Dot6 requestedPointSize, Property::Map* variationsMapPtr, FontCacheIndex fontCacheIndex)
 {
-  if(mFontDescriptionSizeCache.IsFull())
-  {
-    FontCacheIndex fontId = mFontDescriptionSizeCache.Pop();
+  CacheFontDescriptionSize(FontDescriptionSizeCacheKey(fontDescriptionId, requestedPointSize,
+                                                       variationsMapPtr ? variationsMapPtr->GetHash() : 0u),
+                           fontCacheIndex);
+}
 
-    if(IsFontIdCacheItemExist(fontId))
+void FontClient::Plugin::CacheHandler::CacheFontDescriptionSize(const FontDescriptionSizeCacheKey& key,
+                                                                FontCacheIndex                     fontCacheIndex)
+{
+  auto& identity          = FindFontIdCacheItem(fontCacheIndex);
+  mLatestFoundCacheKey    = FontDescriptionSizeCacheKey(0, 0, 0u);
+  mLatestUsedFont         = std::numeric_limits<FontCacheIndex>::max();
+  auto           entry    = mFontDescriptionSizeCache.Find(key);
+  const bool     newEntry = entry == mFontDescriptionSizeCache.End();
+  FontCacheIndex replaced = fontCacheIndex;
+  if(entry != mFontDescriptionSizeCache.End())
+  {
+    replaced = mFontDescriptionSizeCache.GetElement(entry);
+  }
+  else if(mFontDescriptionSizeCache.IsFull())
+  {
+    const FontCacheIndex evicted = mFontDescriptionSizeCache.Pop();
+    --FindFontIdCacheItem(evicted).descriptionSizeReferences;
+    if(evicted != fontCacheIndex)
     {
-      FaceIndex faceIndex = FindFontIdCacheItem(fontId).index;
-      mFontIdCache.erase(fontId);
-      mFontFaceCache.erase(faceIndex);
+      ReconcileFontFace(evicted);
     }
   }
-
-  auto key = FontDescriptionSizeCacheKey(fontDescriptionId, requestedPointSize, variationsMapPtr ? variationsMapPtr->GetHash() : 0u);
   mFontDescriptionSizeCache.Push(key, fontCacheIndex);
+  if(newEntry || replaced != fontCacheIndex)
+  {
+    ++identity.descriptionSizeReferences;
+  }
+  if(identity.descriptionId == 0u)
+  {
+    identity.descriptionId = key.fontDescriptionId;
+  }
+  identity.descriptionSizeId      = key.fontDescriptionId;
+  identity.descriptionSizeManaged = true;
+  if(replaced != fontCacheIndex)
+  {
+    --FindFontIdCacheItem(replaced).descriptionSizeReferences;
+    ReconcileFontFace(replaced);
+  }
+}
+
+void FontClient::Plugin::CacheHandler::ReconcileFontFace(FontCacheIndex fontCacheIndex)
+{
+  auto& identity = FindFontIdCacheItem(fontCacheIndex);
+  if(identity.descriptionSizeReferences == 0u)
+  {
+    mFontFaceCache.erase(fontCacheIndex);
+    return;
+  }
+  const FontDescriptionSizeCacheKey key(identity.descriptionSizeId, identity.key.requestedPointSize,
+                                        identity.key.variationsHash);
+  const auto                        entry = mFontDescriptionSizeCache.Find(key);
+  if(entry != mFontDescriptionSizeCache.End() && mFontDescriptionSizeCache.GetElement(entry) == fontCacheIndex)
+  {
+    return;
+  }
+  // Only removal/replacement needs this bounded scan; resident reads remain O(1).
+  for(auto alias = mFontDescriptionSizeCache.Begin(); alias != mFontDescriptionSizeCache.End(); ++alias)
+  {
+    if(mFontDescriptionSizeCache.GetElement(alias) == fontCacheIndex)
+    {
+      identity.descriptionSizeId = mFontDescriptionSizeCache.GetKey(alias).fontDescriptionId;
+      return;
+    }
+  }
+  mFontFaceCache.erase(fontCacheIndex);
+}
+
+void FontClient::Plugin::CacheHandler::TouchFontFace(FontCacheIndex fontCacheIndex, const FontIdCacheItem& identity)
+{
+  if(identity.descriptionSizeManaged && mLatestUsedFont != fontCacheIndex)
+  {
+    const FontDescriptionSizeCacheKey key(identity.descriptionSizeId, identity.key.requestedPointSize,
+                                          identity.key.variationsHash);
+    const auto                        entry = mFontDescriptionSizeCache.Find(key);
+    if(entry != mFontDescriptionSizeCache.End() && mFontDescriptionSizeCache.GetElement(entry) == fontCacheIndex)
+    {
+      mFontDescriptionSizeCache.Get(entry);
+      // A subsequent description lookup must promote its entry again.
+      mLatestFoundCacheKey = FontDescriptionSizeCacheKey(0, 0, 0u);
+    }
+    mLatestUsedFont = fontCacheIndex;
+  }
 }
 
 void FontClient::Plugin::CacheHandler::CacheFontPath(FT_Face ftFace, FontId fontId, PointSize26Dot6 requestedPointSize, Property::Map* variationsMapPtr, const FontPath& path)
 {
   FontDescription description;
   description.path   = path;
-  description.family = FontFamily(ftFace->family_name);
+  description.family = ftFace->family_name ? ftFace->family_name : "";
   description.weight = FontWeight::NONE;
   description.width  = FontWidth::NONE;
   description.slant  = FontSlant::NONE;
@@ -921,81 +1232,197 @@ void FontClient::Plugin::CacheHandler::CacheFontPath(FT_Face ftFace, FontId font
     description.weight = FontWeight::BOLD;
   }
 
+  FontDescriptionId validatedFontId    = 0u;
+  const bool        cacheValidatedFont = !FindValidatedFont(description, validatedFontId, {});
   FontDescriptionId fontDescriptionId = 0u;
-  if(!FindValidatedFont(description, fontDescriptionId))
+
+  const auto descriptionCount = mFontDescriptionCache.size();
+  const auto validatedCount   = mValidatedFontCache.size();
+  try
   {
-    // TODO : Due to the FontClient pattern match process, we cannot pass dali-toolkit UTC.
-    // Can't we use ValidateFont here?
-    /*
-    // Use font config to validate the font's description.
-    ValidateFont(description, fontDescriptionId);
-
-    const FontCacheIndex fontCacheIndex          = mFontIdCache[fontId - 1u].index;
-    mFontFaceCache[fontCacheIndex].mCharacterSet = FcCharSetCopy(mCharacterSetCache[fontDescriptionId - 1u]); // Increases the reference counter.
-
-    // Cache the pair 'fontDescriptionId, requestedPointSize' to improve the following queries.
-    mFontDescriptionSizeCache.emplace(CacheHandler::FontDescriptionSizeCacheKey(fontDescriptionId, requestedPointSize), fontCacheIndex);
-    */
-
-    FcPattern* pattern = CreateFontFamilyPattern(mFontConfig, description); // Creates a new pattern that needs to be destroyed by calling FcPatternDestroy.
-
-    FcResult   result = FcResultMatch;
-    FcPattern* match  = FcFontMatch(mFontConfig, pattern, &result); // FcFontMatch creates a new pattern that needs to be destroyed by calling FcPatternDestroy.
-
-    FcCharSet* characterSet = nullptr;
-    FcPatternGetCharSet(match, FC_CHARSET, 0u, &characterSet);
-
-    const FontCacheIndex fontCacheIndex                 = FindFontIdCacheItem(fontId - 1u).index;
-    FindFontFaceCacheItem(fontCacheIndex).mCharacterSet = FcCharSetCopy(characterSet); // Increases the reference counter.
-
-    // Destroys the created patterns.
-    FcPatternDestroy(match);
-    FcPatternDestroy(pattern);
-
-    // Add the path to the cache.
-    description.type = FontDescription::FACE_FONT;
-    mFontDescriptionCache.push_back(description);
-
-    // Set the index to the vector of paths to font file names.
-    fontDescriptionId = static_cast<FontDescriptionId>(mFontDescriptionCache.size());
-
-    // Increase the reference counter and add the character set to the cache.
-    mCharacterSetCache.PushBack(FcCharSetCopy(characterSet));
-
-    // Cache the index and the font's description.
-    CacheValidateFont(std::move(description), fontDescriptionId);
-
-    // Cache the pair 'fontDescriptionId, requestedPointSize' to improve the following queries.
-    CacheFontDescriptionSize(fontDescriptionId, requestedPointSize, variationsMapPtr, fontCacheIndex);
+    // Intern once. Only a new physical description needs FreeType coverage.
+    // A pre-existing family/style alias may still refer to a different file.
+    fontDescriptionId = CachePhysicalDescription(description, nullptr);
+    if(mFontDescriptionCache.size() != descriptionCount)
+    {
+      mCharacterSetCache[fontDescriptionId - 1u] = FcFreeTypeCharSet(ftFace, nullptr);
+    }
+    auto& fontFaceCacheItem         = FindFontFaceCacheItem(fontId - 1u);
+    fontFaceCacheItem.mCharacterSet = FcCharSetCopy(mCharacterSetCache[fontDescriptionId - 1u]);
+    if(cacheValidatedFont)
+    {
+      CacheValidateFont(description, fontDescriptionId, {});
+      CacheFontDescriptionSize(fontDescriptionId, requestedPointSize, variationsMapPtr, fontId - 1u);
+    }
+    FindFontIdCacheItem(fontId - 1u).descriptionId = fontDescriptionId;
+  }
+  catch(...)
+  {
+    mValidatedFontCache.erase(mValidatedFontCache.begin() + static_cast<decltype(mValidatedFontCache)::difference_type>(validatedCount), mValidatedFontCache.end());
+    if(mFontDescriptionCache.size() != descriptionCount)
+    {
+      FcCharSetDestroy(mCharacterSetCache[mCharacterSetCache.Count() - 1u]);
+      mCharacterSetCache.Resize(mCharacterSetCache.Count() - 1u);
+      mFontDescriptionCache.pop_back();
+    }
+    throw;
   }
 }
 
-FontId FontClient::Plugin::CacheHandler::CacheFontFaceCacheItem(FontFaceCacheItem&& fontFaceCacheItem)
+FontId FontClient::Plugin::CacheHandler::CacheFontFaceCacheItem(FontFaceCacheItem&& fontFaceCacheItem,
+                                                                PointSize26Dot6     requestedPointSize,
+                                                                FontId              restoredFontId)
 {
-  // Set the index to the font's id cache.
+  return CacheFontFaceCacheItem(std::move(fontFaceCacheItem), requestedPointSize, restoredFontId,
+                                fontFaceCacheItem.mVariationsHash);
+}
+
+FontId FontClient::Plugin::CacheHandler::CacheFontFaceCacheItem(FontFaceCacheItem&& fontFaceCacheItem,
+                                                                PointSize26Dot6     requestedPointSize,
+                                                                FontId              restoredFontId,
+                                                                std::size_t         requestedVariationsHash)
+{
+  if(restoredFontId != 0u)
+  {
+    auto& identity            = FindFontIdCacheItem(restoredFontId - 1u);
+    fontFaceCacheItem.mFontId = restoredFontId - 1u;
+    // SetDpi does not invalidate the original font metrics. Preserve that contract.
+    fontFaceCacheItem.mMetrics = identity.metrics;
+    if(identity.descriptionId != 0u)
+    {
+      fontFaceCacheItem.mCharacterSet = FcCharSetCopy(mCharacterSetCache[identity.descriptionId - 1u]);
+    }
+    const auto [resident, inserted] = mFontFaceCache.emplace(restoredFontId - 1u, std::move(fontFaceCacheItem));
+    if(!inserted)
+    {
+      return 0u;
+    }
+    try
+    {
+      if(identity.descriptionSizeManaged)
+      {
+        CacheFontDescriptionSize(FontDescriptionSizeCacheKey(identity.descriptionSizeId, identity.key.requestedPointSize,
+                                                             identity.key.variationsHash),
+                                 restoredFontId - 1u);
+      }
+    }
+    catch(...)
+    {
+      mFontFaceCache.erase(resident);
+      throw;
+    }
+    return restoredFontId;
+  }
+
+  if(mFontCacheCount == std::numeric_limits<FontId>::max())
+  {
+    DALI_LOG_ERROR("FontId space exhausted\n");
+    return 0u;
+  }
+  const auto      pathInsertion      = mFontFileMetadata.try_emplace(fontFaceCacheItem.mPath);
+  const auto      path               = pathInsertion.first;
+  const bool      insertedPath       = pathInsertion.second;
+  bool            insertedVariations = false;
+  bool            insertedId         = false;
+  bool            insertedIdentity   = false;
+  FontIdCacheItem identity;
+  identity.type = FontDescription::FACE_FONT;
+  identity.key =
+    FontIdentityKey{&path->first, requestedPointSize, fontFaceCacheItem.mFaceIndex, requestedVariationsHash};
+  identity.pointSize        = fontFaceCacheItem.mRequestedPointSize;
+  identity.metrics          = fontFaceCacheItem.mMetrics;
+  identity.fixedSizeIndex   = fontFaceCacheItem.mFixedSizeIndex;
   fontFaceCacheItem.mFontId = mFontCacheCount;
+  auto rollback             = [&](FontIdCacheItem*)
+  {
+    if(insertedIdentity)
+    {
+      mFontIdentityCache.erase(identity.key);
+    }
+    if(insertedId)
+    {
+      mFontIdCache.erase(mFontCacheCount);
+    }
+    if(insertedVariations)
+    {
+      path->second.pop_back();
+    }
+    if(insertedPath)
+    {
+      mFontFileMetadata.erase(path);
+    }
+  };
+  std::unique_ptr<FontIdCacheItem, decltype(rollback)> registration(&identity, rollback);
+  if(!fontFaceCacheItem.mFreeTypeCoords.empty() || !fontFaceCacheItem.mHarfBuzzVariations.empty())
+  {
+    for(const auto& variations : path->second)
+    {
+      if(variations.freeTypeCoords == fontFaceCacheItem.mFreeTypeCoords &&
+         variations.harfBuzzVariations.size() == fontFaceCacheItem.mHarfBuzzVariations.size() &&
+         std::equal(variations.harfBuzzVariations.begin(), variations.harfBuzzVariations.end(),
+                    fontFaceCacheItem.mHarfBuzzVariations.begin(), [](const auto& left, const auto& right)
+      { return left.tag == right.tag && left.value == right.value; }))
+      {
+        identity.variations = &variations;
+        break;
+      }
+    }
+    if(!identity.variations)
+    {
+      path->second.push_back(
+        FontVariations{fontFaceCacheItem.mFreeTypeCoords, fontFaceCacheItem.mHarfBuzzVariations});
+      identity.variations = &path->second.back();
+      insertedVariations  = true;
+    }
+  }
+  insertedId = mFontIdCache.emplace(mFontCacheCount, identity).second;
+  if(!insertedId)
+  {
+    return 0u;
+  }
+  insertedIdentity = mFontIdentityCache.emplace(identity.key, mFontCacheCount + 1u).second;
+  if(!insertedIdentity || !mFontFaceCache.emplace(mFontCacheCount, std::move(fontFaceCacheItem)).second)
+  {
+    return 0u;
+  }
+  registration.release();
+  return ++mFontCacheCount;
+}
 
-  // Create the font id item to cache.
-  FontIdCacheItem fontIdCacheItem;
-  fontIdCacheItem.type = FontDescription::FACE_FONT;
-
-  // Set the index to the FreeType font face cache.
-  fontIdCacheItem.index = mFontCacheCount;
-
-  // Cache the items.
-  mFontFaceCache.insert({mFontCacheCount, std::move(fontFaceCacheItem)});
-  mFontIdCache.insert({mFontCacheCount, std::move(fontIdCacheItem)});
-  ++mFontCacheCount;
-
-  // Set the font id to be returned.
-  FontId fontId = mFontCacheCount;
-
-  return fontId;
+void FontClient::Plugin::CacheHandler::DiscardFontId(FontId fontId)
+{
+  const auto identity = FindFontIdCacheItem(fontId - 1u);
+  mFontFaceCache.erase(fontId - 1u);
+  const auto reverse = mFontIdentityCache.find(identity.key);
+  if(reverse != mFontIdentityCache.end() && reverse->second == fontId)
+  {
+    mFontIdentityCache.erase(reverse);
+  }
+  mFontIdCache.erase(fontId - 1u);
+  auto path           = mFontFileMetadata.find(*identity.key.path);
+  bool pathUsed       = false;
+  bool variationsUsed = false;
+  for(const auto& cached : mFontIdCache)
+  {
+    pathUsed |= cached.second.key.path == identity.key.path;
+    variationsUsed |= cached.second.variations == identity.variations;
+  }
+  if(!pathUsed)
+  {
+    mFontFileMetadata.erase(path);
+  }
+  else if(identity.variations && !variationsUsed)
+  {
+    path->second.remove_if([&identity](const auto& variations)
+    { return &variations == identity.variations; });
+  }
 }
 
 // Ellipsis
 
-bool FontClient::Plugin::CacheHandler::FindEllipsis(PointSize26Dot6 requestedPointSize, EllipsisCacheIndex& ellipsisCacheIndex) const
+bool FontClient::Plugin::CacheHandler::FindEllipsis(PointSize26Dot6     requestedPointSize,
+                                                    EllipsisCacheIndex& ellipsisCacheIndex,
+                                                    const std::string&  language) const
 {
   DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  requestedPointSize %d.\n", requestedPointSize);
@@ -1005,7 +1432,7 @@ bool FontClient::Plugin::CacheHandler::FindEllipsis(PointSize26Dot6 requestedPoi
   // First look into the cache if there is an ellipsis glyph for the requested point size.
   for(const auto& item : mEllipsisCache)
   {
-    if(item.requestedPointSize == requestedPointSize)
+    if(item.requestedPointSize == requestedPointSize && item.language == language)
     {
       // Use the glyph in the cache.
       DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  glyph id %d found in the cache.\n", item.glyph.index);
@@ -1047,22 +1474,32 @@ bool FontClient::Plugin::CacheHandler::FindBitmapFont(const FontFamily& bitmapFo
 FontId FontClient::Plugin::CacheHandler::CacheBitmapFontCacheItem(BitmapFontCacheItem&& bitmapFontCacheItem)
 {
   // Set the index to the font's id cache.
-  bitmapFontCacheItem.id = static_cast<FontId>(mFontIdCache.size());
+  if(mFontCacheCount == std::numeric_limits<FontId>::max())
+  {
+    DALI_LOG_ERROR("FontId space exhausted\n");
+    return 0u;
+  }
+  bitmapFontCacheItem.id = mFontCacheCount;
 
   // Create the font id item to cache.
   CacheHandler::FontIdCacheItem fontIdCacheItem;
   fontIdCacheItem.type = FontDescription::BITMAP_FONT;
 
-  // Set the index to the Bitmap font face cache.
-  fontIdCacheItem.index = static_cast<FontCacheIndex>(mBitmapFontCache.size());
-
   // Cache the items.
   mBitmapFontCache.insert({mFontCacheCount, std::move(bitmapFontCacheItem)});
-  mFontIdCache.insert({mFontCacheCount, std::move(fontIdCacheItem)});
+  try
+  {
+    mFontIdCache.insert({mFontCacheCount, fontIdCacheItem});
+  }
+  catch(...)
+  {
+    mBitmapFontCache.erase(mFontCacheCount);
+    throw;
+  }
   ++mFontCacheCount;
 
   // Set the font id to be returned.
-  FontId fontId = static_cast<FontId>(mFontIdCache.size());
+  FontId fontId = mFontCacheCount;
 
   return fontId;
 }

@@ -243,11 +243,26 @@ void ApplicationController::PostResume()
   coreEventInterface.ProcessCoreEvents();
 }
 
+void ApplicationController::PreQuit()
+{
+  DALI_LOG_RELEASE_INFO("ApplicationController::PreQuit\n");
+
+  if(mAdaptor)
+  {
+    // The events delivered before the main loop exits should not render a new frame.
+    Internal::Adaptor::Adaptor::GetImplementation(*mAdaptor).StopRendering();
+  }
+}
+
 void ApplicationController::PreTerminate()
 {
   DALI_LOG_RELEASE_INFO("ApplicationController::PreTerminate\n");
 
-  // Empty now
+  if(mAdaptor)
+  {
+    // The application can be terminated without a quit request.
+    Internal::Adaptor::Adaptor::GetImplementation(*mAdaptor).StopRendering();
+  }
 }
 
 void ApplicationController::PostTerminate()

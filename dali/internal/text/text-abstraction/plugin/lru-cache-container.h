@@ -21,6 +21,7 @@
 #include <dali/devel-api/common/vector-wrapper.h>
 #include <dali/public-api/common/dali-common.h>
 #include <limits> // for std::numeric_limits
+#include <new>    // std::bad_alloc
 #include <unordered_map>
 
 namespace DALI_NAMESPACE::TextAbstraction::Internal
@@ -102,8 +103,9 @@ public:
 
     iterator& operator=(const iterator& rhs)
     {
-      this->owner = rhs.owner;
-      this->id    = rhs.id;
+      // Assignment keeps the iterator's original owner.
+      DALI_ASSERT_ALWAYS((&owner == &rhs.owner) && "Cannot assign iterators from different caches");
+      id = rhs.id;
       return *this;
     }
 
@@ -116,9 +118,7 @@ public:
 
     iterator& operator=(iterator&& rhs) noexcept
     {
-      this->owner = rhs.owner;
-      this->id    = rhs.id;
-      return *this;
+      return operator=(static_cast<const iterator&>(rhs));
     }
 
     // Prefix increment
@@ -186,11 +186,10 @@ public:
     {
       const CacheId id = iter->second;
 
-      // Mark as recently used.
+      // Preserve recency if assigning the replacement throws.
+      mData[id].element = element;
       InternalPop(id);
       InternalInsertAfterHeader(id);
-
-      mData[id].element = element;
       return;
     }
 
@@ -205,19 +204,29 @@ public:
       InternalReserve(mNumberOfElements == 0 ? 1 : (mNumberOfElements << 1));
     }
 
-    ++mNumberOfElements;
-
     const CacheId id = mFreeId;
+
+    // Allocate the lookup node before changing the linked list. A failed
+    // allocation must leave the free slot and element count consistent.
+    const auto cacheIdIterator = mCacheId.emplace(key, id).first;
+    try
+    {
+      mData[id].element = element;
+    }
+    catch(...)
+    {
+      mCacheId.erase(cacheIdIterator);
+      throw;
+    }
+
+    ++mNumberOfElements;
 
     // Mark as recently used.
     InternalPop(id);
     InternalInsertAfterHeader(id);
 
-    // Copy element
-    mData[id].element = element;
-
     // Store cache iterator.
-    mData[id].cacheIdIterator = mCacheId.emplace(key, id).first;
+    mData[id].cacheIdIterator = cacheIdIterator;
   }
 
   /**
@@ -257,17 +266,13 @@ public:
     DALI_ASSERT_ALWAYS(!IsEmpty() && "Reading from empty container");
 
     const CacheId id = mOldestId;
+    // Copy before unlinking: keys such as FontPath can allocate here.
+    auto result = std::make_pair(mData[id].cacheIdIterator->first, mData[id].element);
     InternalPop(id);
     InternalInsertAfterFooter(id);
-
     --mNumberOfElements;
-
-    KeyType key = mData[id].cacheIdIterator->first;
-
-    // Erase cache id.
     mCacheId.erase(mData[id].cacheIdIterator);
-
-    return std::make_pair(key, mData[id].element);
+    return result;
   }
 
   /**
@@ -282,12 +287,20 @@ public:
     const auto iter = mCacheId.find(key);
     DALI_ASSERT_ALWAYS((iter != mCacheId.end()) && "Try to get invalid key");
 
-    const auto id = iter->second;
+    return Get(iterator(*this, iter->second));
+  }
 
-    // Mark as recently used.
+  /**
+   * @brief Gets an element by iterator and marks it as recently used.
+   * @param[in] iter A valid iterator returned by this cache.
+   * @return A reference to the element.
+   * @warning This method does not check iterator validity.
+   */
+  ElementType& Get(iterator iter)
+  {
+    const auto id = iter.id;
     InternalPop(id);
     InternalInsertAfterHeader(id);
-
     return mData[id].element;
   }
 
@@ -327,12 +340,13 @@ public:
    */
   iterator Find(const KeyType& key)
   {
-    if(mCacheId.find(key) == mCacheId.end())
+    const auto iter = mCacheId.find(key);
+    if(iter == mCacheId.end())
     {
       return End();
     }
 
-    const auto id = mCacheId[key];
+    const auto id = iter->second;
 
     return iterator(*this, id);
   }
@@ -343,14 +357,22 @@ public:
   void Clear()
   {
     mCacheId.clear();
-    mCacheId.rehash(0);
-    mData.clear();
-    mData.shrink_to_fit();
+    std::vector<CacheNode>{}.swap(mData);
 
     mNumberOfElements = 0;
     mLatestId         = CACHE_FOOTER_ID;
     mOldestId         = CACHE_HEADER_ID;
     mFreeId           = CACHE_HEADER_ID;
+
+    // Bucket release is optional. Allocation failure here must not interrupt
+    // an owner's remaining resource cleanup after this cache has been emptied.
+    try
+    {
+      mCacheId.rehash(0);
+    }
+    catch(const std::bad_alloc&)
+    {
+    }
   }
 
   /**
@@ -435,22 +457,17 @@ private:
     CacheId newCreatedIdBegin = mData.size();
     CacheId newCreatedIdEnd   = reserveSize - 1;
 
-    // Make temporary array for re-validate iterator.
-    std::vector<KeyType> keyList(mData.size());
-    for(auto i = static_cast<std::size_t>(0); i < newCreatedIdBegin; ++i)
-    {
-      keyList[i] = mData[i].cacheIdIterator->first;
-    }
-
     // Reserve data and cacheid capacity.
-    mData.resize(reserveSize);
     mCacheId.rehash(reserveSize);
 
-    // Revalidate each iterator.
-    for(auto i = static_cast<std::size_t>(0); i < newCreatedIdBegin; ++i)
+    // Revalidate active nodes directly from the map's cache ids.
+    for(auto iter = mCacheId.begin(); iter != mCacheId.end(); ++iter)
     {
-      mData[i].cacheIdIterator = mCacheId.find(keyList[i]);
+      mData[iter->second].cacheIdIterator = iter;
     }
+
+    // Keep the old free list valid if growing the data array fails.
+    mData.resize(reserveSize);
 
     // Setup new created CacheNode's prev and next id.
     for(auto i = newCreatedIdBegin;; ++i)

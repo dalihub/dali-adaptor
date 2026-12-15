@@ -29,11 +29,6 @@
 
 namespace DALI_NAMESPACE
 {
-namespace Integration
-{
-typedef IntrusivePtr<Dali::RefObject> ResourcePointer;
-} // namespace Integration
-
 namespace TizenPlatform
 {
 namespace ImageLoader
@@ -68,12 +63,13 @@ ImageDimensions GetClosestImageSize(const std::string& filename,
                                     bool               orientationCorrection);
 
 /**
- * @returns the closest image size
+ * @returns the closest image size of the encoded image in memory
  */
-ImageDimensions GetClosestImageSize(Integration::ResourcePointer resourceBuffer,
-                                    ImageDimensions              size,
-                                    SamplingMode::Type           samplingMode,
-                                    bool                         orientationCorrection);
+ImageDimensions GetClosestImageSize(uint8_t*           buffer,
+                                    size_t             bufferSize,
+                                    ImageDimensions    size,
+                                    SamplingMode::Type samplingMode,
+                                    bool               orientationCorrection);
 
 /**
  * @brief Set the maximum texture size. Then size can be kwown by GL_MAX_TEXTURE_SIZE.

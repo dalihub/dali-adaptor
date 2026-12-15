@@ -57,7 +57,8 @@ bool GlyphCacheManager::GetGlyphCacheDataFromIndex(
   const bool            isBoldRequired,
   const std::size_t     variationsHash,
   GlyphCacheDataPtr&    glyphDataPtr,
-  FT_Error&             error)
+  FT_Error&             error,
+  bool                  allowLoad)
 {
   // Append some error value here instead of FT_Err_Ok.
   error = static_cast<FT_Error>(-1);
@@ -67,6 +68,14 @@ bool GlyphCacheManager::GetGlyphCacheDataFromIndex(
 
   if(iter == mLRUGlyphCache.End())
   {
+    // A failed size/strike activation cannot supply a new glyph for this key.
+    // Do not evict a valid entry or cache a failure; a later request can load it.
+    if(!allowLoad)
+    {
+      glyphDataPtr.reset();
+      return false;
+    }
+
     // If cache size is full, remove oldest glyph.
     if(mLRUGlyphCache.IsFull())
     {

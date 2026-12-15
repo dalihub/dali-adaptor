@@ -23,6 +23,7 @@ SET(TC_SOURCES
     utc-Dali-Lifecycle-Controller.cpp
     utc-Dali-Locale.cpp
     utc-Dali-LRUCacheContainer.cpp
+    utc-Dali-PngLoader.cpp
     utc-Dali-SocketFactory.cpp
     utc-Dali-TiltSensor.cpp
     utc-Dali-TtsPlayer-internal.cpp
@@ -97,6 +98,8 @@ PKG_CHECK_MODULES(${CAPI_LIB} REQUIRED
     dali3-core
     dali3-adaptor
     freetype2>=9.16.3
+    fontconfig
+    harfbuzz
     ecore
     ecore-x
     glesv2

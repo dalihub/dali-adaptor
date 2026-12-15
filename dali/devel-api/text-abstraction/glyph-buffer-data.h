@@ -85,7 +85,8 @@ struct DALI_ADAPTOR_API GlyphBufferData
 
   /**
    * @brief Helper static function to decompress raw buffer from inBuffer to outBufferPtr.
-   * If outBuffer is nullptr, Do nothing.
+   * Does nothing if either buffer is nullptr or the input has zero width or height.
+   * The output is left unchanged; this function does not create missing pixels.
    *
    * @pre outBuffer memory should be allocated.
    * @param[in] inBufferData The input glyph buffer data.

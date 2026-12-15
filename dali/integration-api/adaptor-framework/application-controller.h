@@ -148,6 +148,17 @@ public:
   void PostResume();
 
   /**
+   * @brief Pre-quits the application.
+   *
+   * This method should be called when the application requests to quit,
+   * before the main loop is asked to exit. No new frame is rendered after this call,
+   * while the frame being rendered is finished. It cannot be undone.
+   *
+   * @note PreTerminate() and PostTerminate() should be called afterwards.
+   */
+  void PreQuit();
+
+  /**
    * @brief Pre-terminates the application.
    *
    * This method should be called when the application is about to be terminated.

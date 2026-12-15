@@ -110,6 +110,7 @@ public:
    * @param[in] variationsHash The hash of the variations to use key.
    * @param[out] glyphDataPtr Result of pointer of glyph load.
    * @param[out] error Error code during load glyph.
+   * @param[in] allowLoad False permits exact cache hits only; the active face is not loaded.
    * @return True if load successfully. False if something error occured.
    */
   bool GetGlyphCacheDataFromIndex(
@@ -120,7 +121,8 @@ public:
     const bool            isBoldRequired,
     const std::size_t     variationsHash,
     GlyphCacheDataPtr&    glyphDataPtr,
-    FT_Error&             error);
+    FT_Error&             error,
+    bool                  allowLoad = true);
 
   /**
    * @brief Resize bitmap glyph. The result will change cached glyph bitmap information.

@@ -38,7 +38,7 @@ public:
   /**
    * @brief Returns the native pointer in its original backend type.
    * @return A borrowed pointer, or an empty Any if unavailable.
-   * @note Call on the adaptor event thread. This does not retain the native object.
+   * @note This does not retain the native object.
    */
   virtual Dali::Any GetNativeHandle() const = 0;
 };

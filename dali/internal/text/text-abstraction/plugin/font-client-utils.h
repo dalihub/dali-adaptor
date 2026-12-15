@@ -44,28 +44,17 @@ void ConvertBitmap(TextAbstraction::GlyphBufferData& data,
                    bool                              moveBuffer = false);
 
 /**
- * @brief Creates a font family pattern used to match fonts.
- *
- * @note Need to call FcPatternDestroy to free the resources.
- *
- * @param[in] fontConfig A handle to a FontConfig library instance.
- * @param[in] fontDescription The font to cache.
- *
- * @return The pattern.
+ * @brief Builds an independent request pattern for the supplied configuration.
+ * @param[in] config Borrowed nonnull configuration.
+ * @param[in] description Requested family and style.
+ * @param[in] locale Borrowed raw system snapshot or canonical explicit language.
+ * @param[in] explicitLanguage Whether to replace default languages with the explicit request.
+ * @return Owned pattern, released with FcPatternDestroy(), or null on failure.
  */
-FcPattern* CreateFontFamilyPattern(FcConfig* fontConfig, const FontDescription& fontDescription);
-
-/**
- * @brief Creates a character set from a given font's @p description.
- *
- * @note Need to call FcCharSetDestroy to free the resources.
- *
- * @param[in] fontConfig A handle to a FontConfig library instance.
- * @param[in] description The font's description.
- *
- * @return A character set.
- */
-FcCharSet* CreateCharacterSetFromDescription(FcConfig* fontConfig, const FontDescription& description);
+FcPattern* CreateFontFamilyPattern(FcConfig*              config,
+                                   const FontDescription& description,
+                                   const std::string&     locale,
+                                   bool                   explicitLanguage);
 
 /**
  * @brief Gets the FontDescription which matches the given pattern.
@@ -75,10 +64,15 @@ FcCharSet* CreateCharacterSetFromDescription(FcConfig* fontConfig, const FontDes
  * @param[in] fontConfig A handle to a FontConfig library instance.
  * @param[in] pattern pattern to match against.
  * @param[out] fontDescription the resultant fontDescription that matched.
- * @param[out] characterSet The character set for that pattern.
+ * @param[out] characterSet Configured coverage of the physical face zero that DALi loads.
+ * @param[in] requireFaceIndexZero Whether a selected nonzero collection index must be rejected.
  * @return true if match found.
  */
-bool MatchFontDescriptionToPattern(FcConfig* fontConfig, FcPattern* pattern, Dali::TextAbstraction::FontDescription& fontDescription, FcCharSet** characterSet);
+bool MatchFontDescriptionToPattern(FcConfig*                               fontConfig,
+                                   FcPattern*                              pattern,
+                                   Dali::TextAbstraction::FontDescription& fontDescription,
+                                   FcCharSet**                             characterSet,
+                                   bool                                    requireFaceIndexZero);
 
 /**
  * @brief Retrieves a font config object's value from a pattern.

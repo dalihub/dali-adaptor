@@ -16,7 +16,6 @@
 
 #include <dali/internal/imaging/common/image-loader.h>
 
-#include <dali/devel-api/common/ref-counted-dali-vector.h>
 #include <dali/public-api/images/pixel-buffer.h>
 
 #include <dali/devel-api/adaptor-framework/image-loader-input.h>
@@ -462,63 +461,46 @@ ImageDimensions GetClosestImageSize(const std::string& filename,
   return ImageDimensions(width, height);
 }
 
-ImageDimensions GetClosestImageSize(Integration::ResourcePointer resourceBuffer,
-                                    ImageDimensions              size,
-                                    SamplingMode::Type           samplingMode,
-                                    bool                         orientationCorrection)
+ImageDimensions GetClosestImageSize(uint8_t*           buffer,
+                                    size_t             bufferSize,
+                                    ImageDimensions    size,
+                                    SamplingMode::Type samplingMode,
+                                    bool               orientationCorrection)
 {
   unsigned int width  = 0;
   unsigned int height = 0;
 
-  // Get the blob of binary data that we need to decode:
-  DALI_ASSERT_DEBUG(resourceBuffer);
-  Dali::RefCountedVector<uint8_t>* const encodedBlob = reinterpret_cast<Dali::RefCountedVector<uint8_t>*>(resourceBuffer.Get());
-
-  if(DALI_LIKELY(encodedBlob != 0))
+  // Open a file handle on the memory buffer:
+  Internal::Platform::FileReader fileReader(buffer, bufferSize);
+  FILE*                          fp = fileReader.GetFile();
+  if(DALI_LIKELY(fp != NULL))
   {
-    if(DALI_LIKELY(encodedBlob->GetVector().Size()))
-    {
-      // Open a file handle on the memory buffer:
-      Internal::Platform::FileReader fileReader(encodedBlob->GetVector());
-      FILE*                          fp = fileReader.GetFile();
-      if(DALI_LIKELY(fp != NULL))
-      {
-        Dali::ImageLoader::LoadBitmapFunction       loaderFunction;
-        Dali::ImageLoader::LoadPlanesFunction       planeLoader;
-        Dali::ImageLoader::LoadBitmapHeaderFunction headerFunction;
+    Dali::ImageLoader::LoadBitmapFunction       loaderFunction;
+    Dali::ImageLoader::LoadPlanesFunction       planeLoader;
+    Dali::ImageLoader::LoadBitmapHeaderFunction headerFunction;
 
-        if(GetBitmapLoaderFunctions(fp,
-                                    FORMAT_UNKNOWN,
-                                    loaderFunction,
-                                    planeLoader,
-                                    headerFunction,
-                                    ""))
-        {
-          const Dali::ImageLoader::Input input(fp, Dali::ImageLoader::ScalingParameters(size, samplingMode), orientationCorrection);
-          const bool                     read_res = headerFunction(input, width, height);
-          if(!read_res)
-          {
-            DALI_LOG_ERROR("Image Decoder failed to read header for resourceBuffer\n");
-          }
-        }
-        else
-        {
-          DALI_LOG_ERROR("Image Decoder unavailable\n");
-        }
-      }
-      else
+    if(GetBitmapLoaderFunctions(fp,
+                                FORMAT_UNKNOWN,
+                                loaderFunction,
+                                planeLoader,
+                                headerFunction,
+                                ""))
+    {
+      const Dali::ImageLoader::Input input(fp, Dali::ImageLoader::ScalingParameters(size, samplingMode), orientationCorrection);
+      const bool                     read_res = headerFunction(input, width, height);
+      if(!read_res)
       {
-        DALI_LOG_ERROR("Error reading file\n");
+        DALI_LOG_ERROR("Image Decoder failed to read header for resourceBuffer\n");
       }
     }
     else
     {
-      DALI_LOG_ERROR("Image Buffer is empty size\n");
+      DALI_LOG_ERROR("Image Decoder unavailable\n");
     }
   }
   else
   {
-    DALI_LOG_ERROR("Image Buffer is nullptr\n");
+    DALI_LOG_ERROR("Error reading file\n");
   }
   return ImageDimensions(width, height);
 }

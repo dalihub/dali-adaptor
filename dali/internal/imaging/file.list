@@ -27,10 +27,6 @@ SET( adaptor_imaging_common_src_files
     ${adaptor_imaging_dir}/common/file-download.cpp
 )
 
-SET( adaptor_imaging_common_egl_src_files
-    ${adaptor_imaging_dir}/common/native-bitmap-buffer-impl.cpp
-)
-
 # module: imaging, backend: common/dynamic
 SET( adaptor_imaging_common_dynamic_src_files
     ${adaptor_imaging_dir}/common/native-image-factory-dynamic.cpp

@@ -494,6 +494,7 @@ public:
    * @param[in] port port number
    *
    * @return the port number
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserContext::StartInspectorServer().
    */
   virtual uint32_t StartInspectorServer(uint32_t port) = 0;
 
@@ -501,6 +502,7 @@ public:
    * @brief Stop the inspector server
    *
    * @return true if succeeded, false otherwise
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserContext::StopInspectorServer().
    */
   virtual bool StopInspectorServer() = 0;
 
@@ -802,6 +804,7 @@ public:
   /**
    * @brief Request to activate/deactivate the accessibility usage set by web app.
    * @param[in] activated Activate accessibility or not.
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserView::SetAtkUsageAllowed().
    */
   virtual void ActivateAccessibility(bool activated) = 0;
 
@@ -1194,7 +1197,7 @@ public:
   /**
    * @brief Initializes rendering through a native image.
    *
-   * Call once on the event thread before navigation, instead of Create().
+   * Call once before navigation, instead of Create().
    * Failed initialization must release partially allocated resources.
    * The native image is exposed through GetNativeImageInterface().
    *
@@ -1209,7 +1212,7 @@ public:
   /**
    * @brief Initializes direct rendering and returns its render session.
    *
-   * Call once on the event thread before navigation, instead of Create().
+   * Call once before navigation, instead of Create().
    * Failed initialization must release partially allocated resources.
    * The session must finish rendering before Destroy(). Render() and ReleaseGraphicsResources()
    * run on the render thread. Unsupported direct rendering has no native-image fallback.

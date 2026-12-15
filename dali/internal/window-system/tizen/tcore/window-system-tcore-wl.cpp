@@ -24,6 +24,7 @@
 #include <dali/internal/system/tizen/tizen-dlog.h>
 #include <tizen_core_wl.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <vector>
@@ -32,7 +33,7 @@
 #include <dali/internal/system/common/time-service.h>
 #include <dali/internal/window-system/common/window-system-impl.h>
 #include <dali/internal/window-system/tizen/keymap.h>
-#include <dali/internal/window-system/tizen/tcore/tizen-core-wl-display-util.h>
+#include <dali/internal/window-system/tizen/tcore/window-system-tcore-wl.h>
 
 #define START_DURATION_CHECK()                               \
   uint32_t durationMilliSeconds = static_cast<uint32_t>(-1); \
@@ -59,27 +60,22 @@ namespace WindowSystem
 namespace
 {
 /**
- * @brief Connects to the tizen-core-wl display and retrieves the preferred screen size.
+ * @brief Retrieves the preferred screen size of the given display.
  *
- * Creates a temporary display connection, queries the preferred screen geometry via
- * tizen_core_wl_display_get_preferred_screen() and then cleans up the connection.
+ * Queries the preferred screen geometry via tizen_core_wl_display_get_preferred_screen().
  *
+ * @param[in]  display The display owned by the window system.
  * @param[out] width  The preferred screen width (unchanged on failure).
  * @param[out] height The preferred screen height (unchanged on failure).
  * @return true if a valid (w > 0, h > 0) geometry was obtained, false otherwise.
  */
-static bool FetchPreferredScreenSize(int32_t& width, int32_t& height)
+static bool FetchPreferredScreenSize(tizen_core_wl_display_h display, int32_t& width, int32_t& height)
 {
-  // Take a reference on the process-wide display handle. It is created and
-  // connected only once and shared with every window in this process. The
-  // reference is released when this function returns.
-  TcoreWlDisplayReference displayReference;
-  if(!displayReference)
+  if(!display)
   {
-    DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "FetchPreferredScreenSize() but display connect failed", DALI_LOG_FORMAT_PREFIX_ARGS);
+    DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "FetchPreferredScreenSize() but there is no display", DALI_LOG_FORMAT_PREFIX_ARGS);
     return false;
   }
-  tizen_core_wl_display_h display = displayReference.Get();
 
   bool result = false;
   START_DURATION_CHECK();
@@ -141,10 +137,9 @@ static bool FetchPreferredScreenSize(int32_t& width, int32_t& height)
 }
 
 /**
- * @brief Gets the default seat of the shared display.
- * The seat is usable while @p display keeps its reference.
+ * @brief Gets the default seat of the given display.
  */
-static bool GetDefaultSeat(const TcoreWlDisplayReference& display, tizen_core_wl_seat_h& seat)
+static bool GetDefaultSeat(tizen_core_wl_display_h display, tizen_core_wl_seat_h& seat)
 {
   seat = nullptr;
 
@@ -153,7 +148,7 @@ static bool GetDefaultSeat(const TcoreWlDisplayReference& display, tizen_core_wl
     return false;
   }
 
-  if(tizen_core_wl_display_get_default_seat(display.Get(), &seat) != TIZEN_CORE_WL_ERROR_NONE || !seat)
+  if(tizen_core_wl_display_get_default_seat(display, &seat) != TIZEN_CORE_WL_ERROR_NONE || !seat)
   {
     seat = nullptr;
     return false;
@@ -167,51 +162,72 @@ class WindowSystemTcoreWl : public WindowSystemBase
 public:
   WindowSystemTcoreWl()
   {
-    DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "tizen_core_wl_init()", DALI_LOG_FORMAT_PREFIX_ARGS);
-    if(tizen_core_wl_init() != TIZEN_CORE_WL_ERROR_NONE)
-    {
-      DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "Fail to tizen_core_wl_init()", DALI_LOG_FORMAT_PREFIX_ARGS);
-      return;
-    }
-
-    if(!TcoreWlAcquireDisplay(&mTcoreDisplay))
-    {
-      return;
-    }
-
-    tizen_core_event_h event = nullptr;
-    if(tizen_core_wl_display_get_event(mTcoreDisplay, &event) == TIZEN_CORE_WL_ERROR_NONE && event)
-    {
-      tizen_core_wl_event_listener_h listener = nullptr;
-      if(tizen_core_wl_event_add_listener(event, TIZEN_CORE_WL_EVENT_SEAT_KEYREPEAT_CHANGED, OnKeyboardRepeatChanged, this, &listener) == TIZEN_CORE_WL_ERROR_NONE && listener)
-      {
-        mKeyboardRepeatListener = listener;
-        mTcoreEvent             = event;
-      }
-    }
+    ConnectDisplay();
   }
 
   ~WindowSystemTcoreWl()
   {
+    // The observers drop their listeners, handles and windows while the display is still alive.
+    // The list is taken first, so an observer that removes itself from inside the callback is harmless.
+    std::vector<TcoreDisplayObserver*> observers;
+    observers.swap(mDisplayObservers);
+    for(auto* observer : observers)
+    {
+      observer->OnTcoreDisplayDestroy();
+    }
+
     if(mKeyboardRepeatListener && mTcoreEvent)
     {
       tizen_core_wl_event_remove_listener(mTcoreEvent, mKeyboardRepeatListener);
     }
     if(mTcoreDisplay)
     {
-      TcoreWlReleaseDisplay(mTcoreDisplay);
+      // Every window created on this display has been destroyed by now: the adaptor is destroyed
+      // before Shutdown(), and a window that outlived it was destroyed by its observer callback above.
+      DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "tizen-core-wl display disconnected and destroyed: %p", DALI_LOG_FORMAT_PREFIX_ARGS, static_cast<void*>(mTcoreDisplay));
+      tizen_core_wl_display_disconnect(mTcoreDisplay);
+      tizen_core_wl_display_destroy(mTcoreDisplay);
       mTcoreDisplay = nullptr;
     }
-    DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "tizen_core_wl_shutdown()", DALI_LOG_FORMAT_PREFIX_ARGS);
-    tizen_core_wl_shutdown();
+    if(mTcoreInitialized)
+    {
+      DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "tizen_core_wl_shutdown()", DALI_LOG_FORMAT_PREFIX_ARGS);
+      tizen_core_wl_shutdown();
+    }
+  }
+
+  /// @return The display this window system owns, connected now if an earlier attempt failed; nullptr if it still cannot be connected.
+  tizen_core_wl_display_h GetTcoreDisplay()
+  {
+    if(!mTcoreDisplay)
+    {
+      ConnectDisplay();
+    }
+    return mTcoreDisplay;
+  }
+
+  void AddDisplayObserver(TcoreDisplayObserver& observer)
+  {
+    mDisplayObservers.push_back(&observer);
+  }
+
+  void RemoveDisplayObserver(TcoreDisplayObserver& observer)
+  {
+    auto it = std::find(mDisplayObservers.begin(), mDisplayObservers.end(), &observer);
+    if(it != mDisplayObservers.end())
+    {
+      mDisplayObservers.erase(it);
+    }
   }
 
   bool GetKeyCodeFromKeymap(const char* keyName, uint32_t& keyCode)
   {
+    tizen_core_wl_display_h display = GetTcoreDisplay();
+
     tizen_core_wl_seat_h          seat   = nullptr;
     tizen_core_wl_native_keymap_h keymap = nullptr;
-    if(!mTcoreDisplay ||
-       tizen_core_wl_display_get_default_seat(mTcoreDisplay, &seat) != TIZEN_CORE_WL_ERROR_NONE || !seat ||
+    if(!display ||
+       tizen_core_wl_display_get_default_seat(display, &seat) != TIZEN_CORE_WL_ERROR_NONE || !seat ||
        tizen_core_wl_seat_get_native_keymap(seat, &keymap) != TIZEN_CORE_WL_ERROR_NONE || !keymap)
     {
       return false;
@@ -223,7 +239,7 @@ public:
   {
     if(mScreenWidth == 0 || mScreenHeight == 0)
     {
-      FetchPreferredScreenSize(mScreenWidth, mScreenHeight);
+      FetchPreferredScreenSize(GetTcoreDisplay(), mScreenWidth, mScreenHeight);
       DALI_ASSERT_ALWAYS((mScreenWidth > 0) && "screen width is 0");
       DALI_ASSERT_ALWAYS((mScreenHeight > 0) && "screen height is 0");
     }
@@ -233,7 +249,7 @@ public:
 
   void UpdateScreenSize() override
   {
-    FetchPreferredScreenSize(mScreenWidth, mScreenHeight);
+    FetchPreferredScreenSize(GetTcoreDisplay(), mScreenWidth, mScreenHeight);
     DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "UpdateScreenSize() return %d x %d", DALI_LOG_FORMAT_PREFIX_ARGS, mScreenWidth, mScreenHeight);
   }
 
@@ -241,20 +257,20 @@ public:
   {
     if(mScreenList.empty())
     {
-      // Building the list allocates (std::string, std::vector growth), so the
-      // display reference and the buffers handed out by tizen-core-wl are held
-      // by scope guards: they are given back even if an allocation throws.
-      TcoreWlDisplayReference display;
+      tizen_core_wl_display_h display = GetTcoreDisplay();
       if(!display)
       {
-        DALI_TIZEN_DLOG(DLOG_ERROR, DALI_LOG_FORMAT_PREFIX "Fail to connect tizen-core-wl display", DALI_LOG_FORMAT_PREFIX_ARGS);
+        DALI_TIZEN_DLOG(DLOG_ERROR, DALI_LOG_FORMAT_PREFIX "There is no tizen-core-wl display", DALI_LOG_FORMAT_PREFIX_ARGS);
         return mScreenList;
       }
 
+      // Building the list allocates (std::string, std::vector growth), so the buffers
+      // handed out by tizen-core-wl are held by scope guards: they are freed even if
+      // an allocation throws.
       START_DURATION_CHECK();
-      tizen_core_wl_screen_h* screens  = nullptr;
-      int                     num_list = 0;
-      int err      = tizen_core_wl_display_get_screen_list(display.Get(), &screens, &num_list);
+      tizen_core_wl_screen_h*                                  screens  = nullptr;
+      int                                                      num_list = 0;
+      int                                                      err      = tizen_core_wl_display_get_screen_list(display, &screens, &num_list);
       std::unique_ptr<tizen_core_wl_screen_h, decltype(&free)> screensGuard(screens, &free);
       FINISH_DURATION_CHECK("tizen_core_wl_display_get_screen_list");
       DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "try to get Screens Information: %p, num=%d", DALI_LOG_FORMAT_PREFIX_ARGS, static_cast<void*>(screens), num_list);
@@ -273,8 +289,8 @@ public:
             continue;
           }
           // Use the server's screen name: WindowBaseTcoreWl::SetScreen() matches against tizen_core_wl_screen_get_name().
-          char* name = nullptr;
-          const int nameError = tizen_core_wl_screen_get_name(screens[i], &name);
+          char*                                  name      = nullptr;
+          const int                              nameError = tizen_core_wl_screen_get_name(screens[i], &name);
           std::unique_ptr<char, decltype(&free)> nameGuard(name, &free);
           if(nameError != TIZEN_CORE_WL_ERROR_NONE || !name)
           {
@@ -292,9 +308,8 @@ public:
 
   bool SetKeyboardRepeatInfo(float rate, float delay) override
   {
-    TcoreWlDisplayReference display;
-    tizen_core_wl_seat_h    seat = nullptr;
-    if(!GetDefaultSeat(display, seat))
+    tizen_core_wl_seat_h seat = nullptr;
+    if(!GetDefaultSeat(GetTcoreDisplay(), seat))
     {
       return false;
     }
@@ -303,24 +318,22 @@ public:
 
   bool GetKeyboardRepeatInfo(float& rate, float& delay) override
   {
-    TcoreWlDisplayReference display;
-    tizen_core_wl_seat_h    seat = nullptr;
-    if(!GetDefaultSeat(display, seat))
+    tizen_core_wl_seat_h seat = nullptr;
+    if(!GetDefaultSeat(GetTcoreDisplay(), seat))
     {
       return false;
     }
     double rateVal = 0.0, delayVal = 0.0;
     bool   ret = tizen_core_wl_seat_get_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_DEFAULT, &rateVal, &delayVal) == TIZEN_CORE_WL_ERROR_NONE;
-    rate  = static_cast<float>(rateVal);
-    delay = static_cast<float>(delayVal);
+    rate       = static_cast<float>(rateVal);
+    delay      = static_cast<float>(delayVal);
     return ret;
   }
 
   bool SetKeyboardHorizontalRepeatInfo(float rate, float delay) override
   {
-    TcoreWlDisplayReference display;
-    tizen_core_wl_seat_h    seat = nullptr;
-    if(!GetDefaultSeat(display, seat))
+    tizen_core_wl_seat_h seat = nullptr;
+    if(!GetDefaultSeat(GetTcoreDisplay(), seat))
     {
       return false;
     }
@@ -329,24 +342,22 @@ public:
 
   bool GetKeyboardHorizontalRepeatInfo(float& rate, float& delay) override
   {
-    TcoreWlDisplayReference display;
-    tizen_core_wl_seat_h    seat = nullptr;
-    if(!GetDefaultSeat(display, seat))
+    tizen_core_wl_seat_h seat = nullptr;
+    if(!GetDefaultSeat(GetTcoreDisplay(), seat))
     {
       return false;
     }
     double rateVal = 0.0, delayVal = 0.0;
     bool   ret = tizen_core_wl_seat_get_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_HORIZONTAL, &rateVal, &delayVal) == TIZEN_CORE_WL_ERROR_NONE;
-    rate  = static_cast<float>(rateVal);
-    delay = static_cast<float>(delayVal);
+    rate       = static_cast<float>(rateVal);
+    delay      = static_cast<float>(delayVal);
     return ret;
   }
 
   bool SetKeyboardVerticalRepeatInfo(float rate, float delay) override
   {
-    TcoreWlDisplayReference display;
-    tizen_core_wl_seat_h    seat = nullptr;
-    if(!GetDefaultSeat(display, seat))
+    tizen_core_wl_seat_h seat = nullptr;
+    if(!GetDefaultSeat(GetTcoreDisplay(), seat))
     {
       return false;
     }
@@ -355,20 +366,70 @@ public:
 
   bool GetKeyboardVerticalRepeatInfo(float& rate, float& delay) override
   {
-    TcoreWlDisplayReference display;
-    tizen_core_wl_seat_h    seat = nullptr;
-    if(!GetDefaultSeat(display, seat))
+    tizen_core_wl_seat_h seat = nullptr;
+    if(!GetDefaultSeat(GetTcoreDisplay(), seat))
     {
       return false;
     }
     double rateVal = 0.0, delayVal = 0.0;
     bool   ret = tizen_core_wl_seat_get_keyboard_repeat(seat, TIZEN_CORE_WL_KEYBOARD_REPEAT_VERTICAL, &rateVal, &delayVal) == TIZEN_CORE_WL_ERROR_NONE;
-    rate  = static_cast<float>(rateVal);
-    delay = static_cast<float>(delayVal);
+    rate       = static_cast<float>(rateVal);
+    delay      = static_cast<float>(delayVal);
     return ret;
   }
 
 private:
+  /**
+   * @brief Brings up tizen-core-wl and connects the display, if not done yet.
+   *
+   * Called from the constructor and again by GetTcoreDisplay() while there is no display, so a
+   * connection that failed at start-up is retried on the next use.
+   */
+  void ConnectDisplay()
+  {
+    if(!mTcoreInitialized)
+    {
+      DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "tizen_core_wl_init()", DALI_LOG_FORMAT_PREFIX_ARGS);
+      if(tizen_core_wl_init() != TIZEN_CORE_WL_ERROR_NONE)
+      {
+        DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "Fail to tizen_core_wl_init()", DALI_LOG_FORMAT_PREFIX_ARGS);
+        return;
+      }
+      mTcoreInitialized = true;
+    }
+
+    // The only tizen_core_wl_display_h of the process, handed out by GetTcoreDisplay().
+    // It lives until Shutdown().
+    tizen_core_wl_display_h display = nullptr;
+    int                     error   = tizen_core_wl_display_create(&display);
+    if(error != TIZEN_CORE_WL_ERROR_NONE || !display)
+    {
+      DALI_TIZEN_DLOG(DLOG_ERROR, DALI_LOG_FORMAT_PREFIX "tizen_core_wl_display_create failed: %d", DALI_LOG_FORMAT_PREFIX_ARGS, error);
+      return;
+    }
+
+    error = tizen_core_wl_display_connect(display, nullptr);
+    if(error != TIZEN_CORE_WL_ERROR_NONE)
+    {
+      DALI_TIZEN_DLOG(DLOG_ERROR, DALI_LOG_FORMAT_PREFIX "tizen_core_wl_display_connect failed: %d", DALI_LOG_FORMAT_PREFIX_ARGS, error);
+      tizen_core_wl_display_destroy(display);
+      return;
+    }
+    mTcoreDisplay = display;
+    DALI_TIZEN_DLOG(DLOG_INFO, DALI_LOG_FORMAT_PREFIX "tizen-core-wl display created and connected: %p", DALI_LOG_FORMAT_PREFIX_ARGS, static_cast<void*>(mTcoreDisplay));
+
+    tizen_core_event_h event = nullptr;
+    if(tizen_core_wl_display_get_event(mTcoreDisplay, &event) == TIZEN_CORE_WL_ERROR_NONE && event)
+    {
+      tizen_core_wl_event_listener_h listener = nullptr;
+      if(tizen_core_wl_event_add_listener(event, TIZEN_CORE_WL_EVENT_SEAT_KEYREPEAT_CHANGED, OnKeyboardRepeatChanged, this, &listener) == TIZEN_CORE_WL_ERROR_NONE && listener)
+      {
+        mKeyboardRepeatListener = listener;
+        mTcoreEvent             = event;
+      }
+    }
+  }
+
   static void OnKeyboardRepeatChanged(void* event, tizen_core_wl_event_type_e event_type, void* user_data)
   {
     if(Dali::Adaptor::IsAvailable())
@@ -383,6 +444,8 @@ private:
   tizen_core_wl_display_h              mTcoreDisplay{nullptr};
   tizen_core_event_h                   mTcoreEvent{nullptr};
   tizen_core_wl_event_listener_h       mKeyboardRepeatListener{nullptr};
+  std::vector<TcoreDisplayObserver*>   mDisplayObservers;
+  bool                                 mTcoreInitialized{false};
 };
 
 // The lifetime is managed explicitly by Initialize() / Shutdown().
@@ -416,6 +479,36 @@ void Shutdown()
 bool GetKeyCodeFromKeymap(const char* keyName, uint32_t& keyCode)
 {
   return !gShutdown && gWindowSystem && gWindowSystem->GetKeyCodeFromKeymap(keyName, keyCode);
+}
+
+tizen_core_wl_display_h GetTcoreDisplay()
+{
+  if(gShutdown)
+  {
+    // The display went with the window system; do not create another one during teardown.
+    DALI_LOG_ERROR("WindowSystem display is used after Shutdown()\n");
+    return nullptr;
+  }
+  return GetImpl().GetTcoreDisplay();
+}
+
+void AddTcoreDisplayObserver(TcoreDisplayObserver& observer)
+{
+  if(gShutdown)
+  {
+    // The display is already gone; there is nothing left to tell the observer about.
+    return;
+  }
+  GetImpl().AddDisplayObserver(observer);
+}
+
+void RemoveTcoreDisplayObserver(TcoreDisplayObserver& observer)
+{
+  // After Shutdown() there is no window system: the observers were notified and dropped by then.
+  if(gWindowSystem)
+  {
+    gWindowSystem->RemoveDisplayObserver(observer);
+  }
 }
 
 WindowSystemBase* GetWindowSystem()

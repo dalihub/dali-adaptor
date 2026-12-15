@@ -36,19 +36,9 @@ extern Dali::Integration::Log::Filter* gFontClientLogFilter;
                 FontWeight::Name[fontDescription.weight],                                                                        \
                 FontSlant::Name[fontDescription.slant])
 
-#define FONT_LOG_REQUEST(charcode, requestedPointSize, preferColor) \
-  DALI_LOG_INFO(gFontClientLogFilter, Debug::General,               \
-                "           character : %p\n"                       \
-                "  requestedPointSize : %d\n"                       \
-                "         preferColor : %s\n",                      \
-                charcode,                                           \
-                requestedPointSize,                                 \
-                (preferColor ? "true" : "false"))
-
 #else
 
 #define FONT_LOG_DESCRIPTION(fontDescription, prefix)
-#define FONT_LOG_REQUEST(charcode, requestedPointSize, preferColor)
 
 #endif
 
@@ -355,7 +345,10 @@ void ConvertBitmap(TextAbstraction::GlyphBufferData& data, FT_Bitmap& srcBitmap,
   }
 }
 
-FcPattern* CreateFontFamilyPattern(FcConfig* fontConfig, const FontDescription& fontDescription)
+FcPattern* CreateFontFamilyPattern(FcConfig*              fontConfig,
+                                   const FontDescription& fontDescription,
+                                   const std::string&     locale,
+                                   bool                   explicitLanguage)
 {
   // create the cached font family lookup pattern
   // a pattern holds a set of names, each name refers to a property of the font
@@ -367,14 +360,26 @@ FcPattern* CreateFontFamilyPattern(FcConfig* fontConfig, const FontDescription& 
   }
 
   // add a property to the pattern for the font family
-  FcPatternAddString(fontFamilyPattern, FC_FAMILY, reinterpret_cast<const FcChar8*>(fontDescription.family.c_str()));
+  bool patternValid =
+    FcPatternAddString(fontFamilyPattern, FC_FAMILY, reinterpret_cast<const FcChar8*>(fontDescription.family.c_str()));
 
-  // add a property to the pattern for local setting.
-  const char* locale = setlocale(LC_MESSAGES, nullptr);
-  if(locale != nullptr)
+  // Match the TV's 99-slp.conf Korean alias rules. Remove this conversion when
+  // the configuration also accepts ko-kr.
+  const char* fontconfigLocale = locale.c_str();
+  if(explicitLanguage && locale == "ko-kr")
   {
-    FcPatternAddString(fontFamilyPattern, FC_LANG, reinterpret_cast<const FcChar8*>(locale));
+    fontconfigLocale = "ko_kr";
   }
+  const auto* patternLanguage = reinterpret_cast<const FcChar8*>(fontconfigLocale);
+
+  // System snapshots keep legacy default-language merging. Only explicit text
+  // requests override lang/namelang before the platform configuration rules.
+  if(explicitLanguage)
+  {
+    patternValid = FcPatternAddBool(fontFamilyPattern, "dali_explicit_language", FcTrue) && patternValid;
+    patternValid = FcPatternAddString(fontFamilyPattern, "dali_language", patternLanguage) && patternValid;
+  }
+  patternValid = FcPatternAddString(fontFamilyPattern, FC_LANG, patternLanguage) && patternValid;
 
   int width = FONT_WIDTH_TYPE_TO_INT[fontDescription.width];
   if(width < 0)
@@ -397,12 +402,22 @@ FcPattern* CreateFontFamilyPattern(FcConfig* fontConfig, const FontDescription& 
     slant = DEFAULT_FONT_SLANT;
   }
 
-  FcPatternAddInteger(fontFamilyPattern, FC_WIDTH, width);
-  FcPatternAddInteger(fontFamilyPattern, FC_WEIGHT, weight);
-  FcPatternAddInteger(fontFamilyPattern, FC_SLANT, slant);
+  patternValid = FcPatternAddInteger(fontFamilyPattern, FC_WIDTH, width) && patternValid;
+  patternValid = FcPatternAddInteger(fontFamilyPattern, FC_WEIGHT, weight) && patternValid;
+  patternValid = FcPatternAddInteger(fontFamilyPattern, FC_SLANT, slant) && patternValid;
 
-  // modify the config, with the mFontFamilyPatterm
-  FcConfigSubstitute(fontConfig, fontFamilyPattern, FcMatchPattern);
+  if(!patternValid || !fontConfig)
+  {
+    FcPatternDestroy(fontFamilyPattern);
+    return nullptr;
+  }
+
+  const bool substituted = FcConfigSubstitute(fontConfig, fontFamilyPattern, FcMatchPattern);
+  if(!substituted)
+  {
+    FcPatternDestroy(fontFamilyPattern);
+    return nullptr;
+  }
 
   // provide default values for unspecified properties in the font pattern
   // e.g. patterns without a specified style or weight are set to Medium
@@ -411,39 +426,49 @@ FcPattern* CreateFontFamilyPattern(FcConfig* fontConfig, const FontDescription& 
   return fontFamilyPattern;
 }
 
-FcCharSet* CreateCharacterSetFromDescription(FcConfig* fontConfig, const FontDescription& description)
-{
-  FcCharSet* characterSet = nullptr;
-
-  FcPattern* pattern = CreateFontFamilyPattern(fontConfig, description); // Creates a new pattern that needs to be destroyed by calling FcPatternDestroy.
-
-  if(nullptr != pattern)
-  {
-    FcResult   result = FcResultMatch;
-    FcPattern* match  = FcFontMatch(fontConfig, pattern, &result); // FcFontMatch creates a new pattern that needs to be destroyed by calling FcPatternDestroy.
-
-    FcPatternGetCharSet(match, FC_CHARSET, 0u, &characterSet);
-
-    // Destroys the created patterns.
-    FcPatternDestroy(match);
-    FcPatternDestroy(pattern);
-  }
-
-  return characterSet;
-}
-
-bool MatchFontDescriptionToPattern(FcConfig* fontConfig, FcPattern* pattern, Dali::TextAbstraction::FontDescription& fontDescription, FcCharSet** characterSet)
+bool MatchFontDescriptionToPattern(FcConfig*                               fontConfig,
+                                   FcPattern*                              pattern,
+                                   Dali::TextAbstraction::FontDescription& fontDescription,
+                                   FcCharSet**                             characterSet,
+                                   bool                                    requireFaceIndexZero)
 {
   DALI_LOG_TRACE_METHOD(gFontClientLogFilter);
 
   FcResult   result = FcResultMatch;
   FcPattern* match  = FcFontMatch(fontConfig, pattern, &result); // Creates a new font pattern that needs to be destroyed by calling FcPatternDestroy.
 
+  int faceIndex = 0;
+  if(match && requireFaceIndexZero &&
+     (FcPatternGetInteger(match, FC_INDEX, 0, &faceIndex) != FcResultMatch || faceIndex != 0))
+  {
+    // Preserve language ordering, but select a face that we can actually load.
+    // Do not relabel a nonzero collection face as face zero: its family and
+    // coverage may differ from the physical face that FreeType would open.
+    FcPatternDestroy(match);
+    match = nullptr;
+    std::unique_ptr<FcFontSet, decltype(&FcFontSetDestroy)> candidates(
+      FcFontSort(fontConfig, pattern, FcFalse, nullptr, &result), &FcFontSetDestroy);
+    if(candidates)
+    {
+      for(int index = 0; index < candidates->nfont; ++index)
+      {
+        FcPattern* candidate = candidates->fonts[index];
+        if(FcPatternGetInteger(candidate, FC_INDEX, 0, &faceIndex) == FcResultMatch && faceIndex == 0)
+        {
+          match = FcFontRenderPrepare(fontConfig, pattern, candidate);
+          if(match)
+          {
+            break;
+          }
+        }
+      }
+    }
+  }
   const bool matched = nullptr != match;
   DALI_LOG_INFO(gFontClientLogFilter, Debug::General, "  pattern matched : %s\n", (matched ? "true" : "false"));
-
   if(matched)
   {
+    std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> matchOwner(match, &FcPatternDestroy);
     int width  = 0;
     int weight = 0;
     int slant  = 0;
@@ -456,12 +481,71 @@ bool MatchFontDescriptionToPattern(FcConfig* fontConfig, FcPattern* pattern, Dal
     fontDescription.weight = IntToWeightType(weight);
     fontDescription.slant  = IntToSlantType(slant);
 
-    // Retrieve the character set and increase the reference counter.
-    FcPatternGetCharSet(match, FC_CHARSET, 0u, characterSet);
-    *characterSet = FcCharSetCopy(*characterSet);
-
-    // destroyed the matched pattern
-    FcPatternDestroy(match);
+    // Legacy selection can name a different collection face, but CreateFont
+    // loads face zero. Keep selection's family/style while deriving physical
+    // coverage from the face we actually load, with Fontconfig rules applied.
+    // Ordinary face-zero matches retain their original configured charset.
+    std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> physicalMatch(nullptr, &FcPatternDestroy);
+    if(FcPatternGetInteger(match, FC_INDEX, 0, &faceIndex) != FcResultMatch || faceIndex != 0)
+    {
+      FcPattern*      physicalFace = nullptr;
+      const auto*     file         = reinterpret_cast<const FcChar8*>(fontDescription.path.c_str());
+      const FcSetName sets[]       = {FcSetApplication, FcSetSystem};
+      for(auto setName : sets)
+      {
+        const auto* fonts = FcConfigGetFonts(fontConfig, setName);
+        for(int index = 0; fonts && index < fonts->nfont; ++index)
+        {
+          auto*    candidate      = fonts->fonts[index];
+          FcChar8* candidateFile  = nullptr;
+          int      candidateIndex = 0;
+          if(FcPatternGetInteger(candidate, FC_INDEX, 0, &candidateIndex) == FcResultMatch && candidateIndex == 0 &&
+             FcPatternGetString(candidate, FC_FILE, 0, &candidateFile) == FcResultMatch && FcStrCmp(file, candidateFile) == 0)
+          {
+            physicalFace = candidate;
+            break;
+          }
+        }
+        if(physicalFace)
+        {
+          break;
+        }
+      }
+      // Prefer configured coverage, including scan-time edits. If face zero
+      // was not registered, query only this exceptional physical face.
+      std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> queriedFace(nullptr, &FcPatternDestroy);
+      if(!physicalFace)
+      {
+        int count = 0;
+        queriedFace.reset(FcFreeTypeQuery(file, 0, nullptr, &count));
+        if(!queriedFace)
+        {
+          return false;
+        }
+#if FC_VERSION >= 20396
+        if(!FcConfigSubstitute(fontConfig, queriedFace.get(), FcMatchScan))
+        {
+          return false;
+        }
+#endif
+        physicalFace = queriedFace.get();
+      }
+      physicalMatch.reset(FcFontRenderPrepare(fontConfig, pattern, physicalFace));
+      if(!physicalMatch)
+      {
+        return false;
+      }
+    }
+    FcCharSet* coverage = nullptr;
+    if(FcPatternGetCharSet(physicalMatch ? physicalMatch.get() : match, FC_CHARSET, 0, &coverage) != FcResultMatch || !coverage)
+    {
+      return false;
+    }
+    *characterSet = FcCharSetCopy(coverage);
+    if(!*characterSet)
+    {
+      return false;
+    }
     FONT_LOG_DESCRIPTION(fontDescription, "");
   }
   return matched;

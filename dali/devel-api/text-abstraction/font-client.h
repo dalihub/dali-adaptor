@@ -44,6 +44,7 @@ class FontClient;
 
 // Signal type declarations
 using CustomFontAddedSignalType = Signal<void(const std::string&)>;
+using FontCacheClearedSignalType = Signal<void()>;
 
 /**
  * @brief FontClient provides access to font information and resources.
@@ -63,6 +64,9 @@ using CustomFontAddedSignalType = Signal<void(const std::string&)>;
  * FontId ubuntuMonoTwelve = fontClient.GetFontId( "/usr/share/fonts/truetype/ubuntu-font-family/UbuntuMono-R.ttf", 12*64 );
  * @endcode
  * Glyph metrics and bitmap resources can then be retrieved using the FontId.
+ *
+ * Language arguments use canonical tags from NormalizeLanguageTag() or
+ * NormalizeLanguageLocale(); an empty value selects SystemDefault.
  */
 class DALI_ADAPTOR_API FontClient : public BaseHandle
 {
@@ -108,8 +112,9 @@ public:
    * @brief Create a handle to the new FontClient instance.
    *
    * @return A handle to the FontClient
-   * @remarks All functions of this are not thread-safe,
-   * so create new handles for each worker thread to utilize them.
+   * @remarks Functions are not thread-safe. Create independent clients on the
+   * main/event thread before transferring exclusive ownership to each worker.
+   * Creation reads DALi's global locale and accesses the shared FontFileManager.
    */
   static FontClient New();
 
@@ -119,8 +124,9 @@ public:
    * @param[in] horizontalDpi The horizontal resolution in DPI.
    * @param[in] verticalDpi The vertical resolution in DPI.
    * @return A handle to the FontClient
-   * @remarks All functions of this are not thread-safe,
-   * so create new handles for each worker thread to utilize them.
+   * @remarks Functions are not thread-safe. Create independent clients on the
+   * main/event thread before transferring exclusive ownership to each worker.
+   * Creation reads DALi's global locale and accesses the shared FontFileManager.
    */
   static FontClient New(uint32_t horizontalDpi, uint32_t verticalDpi);
 
@@ -171,20 +177,61 @@ public:
   ////////////////////////////////////////
 
   /**
-   * @brief Clear all caches in FontClient
+   * @brief Clears all caches and invalidates this client's FontIds and embedded items.
    *
+   * Cached selections and text models must be rebuilt before rendering new text.
+   * Existing renderer-owned images remain alive until their references are released.
+   * The singleton emits FontCacheClearedSignal() synchronously after clearing.
+   * Use the event thread for the singleton. Independent clients require exclusive
+   * ownership while clearing; they do not emit the singleton notification.
    */
   void ClearCache();
 
   /**
-   * @brief Clear caches in FontClient when Locale Changed
+   * @brief Signals a full resource reset of the singleton FontClient.
    *
-   * @note This function only clears caches that needs to be cleared.
+   * Locale selection changes, default-font changes and ordinary resource eviction
+   * do not emit this signal. Connect, disconnect and clear on the event thread,
+   * or serialize access before Adaptor startup. Callbacks run synchronously there.
+   * Independent worker clients use their own direct cache invalidation instead.
+   * @pre This client has been registered by FontClient::Get().
+   * @return The signal used to invalidate dependent rendered-resource lookups.
+   */
+  FontCacheClearedSignalType& FontCacheClearedSignal();
+
+  /**
+   * @brief Refreshes system-language selection after DALi's locale has changed.
+   *
+   * Physical FontIds and explicit-language selections remain valid. Reconstructible
+   * font resources are released and restored on demand using the same FontIds.
+   * Borrowed resources are invalidated. System-default selections are resolved again.
+   * @note Call on the owning thread, after updating DALi's locale and before new
+   * text work. Captures the DALi locale, or the owner thread's process locale
+   * before one is available. Use ClearCache() for an explicit full resource reset.
+   * Serialize this snapshot read with global locale updates. Worker-owned clients
+   * should use the explicit-locale overload at an idle handoff boundary.
    */
   void ClearCacheOnLocaleChanged();
 
   /**
+   * @brief Refreshes system selection using the owning context's locale snapshot.
+   *
+   * Does not read the process-wide locale. Preserves FontIds and explicit-language
+   * selections while releasing reconstructible physical font resources. Borrowed
+   * resources are invalidated. Call before assigning new work to an idle client.
+   * @param[in] locale The system locale snapshot for this client; empty is the
+   * neutral C locale, not a deferred read of the process locale. Family/style
+   * queries retain Fontconfig's default-language merging. The platform default
+   * description uses its legacy query with family, style and language absent.
+   */
+  void ClearCacheOnLocaleChanged(const std::string& locale);
+
+  /**
    * @brief Set the DPI of the target window.
+   *
+   * Set this before requesting fonts. This setter does not rebuild cached font
+   * metrics or glyph resources. To change an active client's DPI consistently,
+   * call ClearCache() afterwards and rebuild dependent text models before rendering.
    *
    * @note Multiple windows are not currently supported.
    * @param[in] horizontalDpi The horizontal resolution in DPI.
@@ -244,6 +291,13 @@ public:
   void GetDefaultPlatformFontDescription(FontDescription& fontDescription);
 
   /**
+   * @brief Retrieves the physical description selected for a language's default query.
+   * @param[out] fontDescription Selected description, or empty on failure.
+   * @param[in] language Canonical language; empty uses the legacy platform default.
+   */
+  void GetDefaultPlatformFontDescription(FontDescription& fontDescription, const std::string& language);
+
+  /**
    * @brief Retrieve the list of fonts supported by the system.
    *
    * @param[out] systemFonts A list of font paths, family, width, weight and slant.
@@ -252,6 +306,11 @@ public:
 
   /**
    * @brief Retrieves the font description of a given font @p fontId.
+   *
+   * For a face font, this is the first resolved description associated with the
+   * physical identity. Later selection aliases and resource eviction do not
+   * change it. It is not the last request's style or synthetic styling flags.
+   * A full cache clear invalidates the FontId and its description.
    *
    * @param[in] fontId The font identifier.
    * @param[out] fontDescription The path, family & style (width, weight and slant) describing the font.
@@ -294,6 +353,19 @@ public:
                          bool            preferColor        = false);
 
   /**
+   * @brief Finds a covering platform-default font for the request language.
+   * @param[in] character Character requiring coverage.
+   * @param[in] requestedPointSize Size in 26.6 points.
+   * @param[in] preferColor Whether color fonts are preferred.
+   * @param[in] language Canonical language; empty uses FindDefaultFont() policy.
+   * @return FontId of a usable default font, or zero on failure.
+   */
+  FontId FindDefaultFont(Character          character,
+                         PointSize26Dot6    requestedPointSize,
+                         bool               preferColor,
+                         const std::string& language);
+
+  /**
    * @brief Find a fallback-font for displaying a UTF-32 character.
    *
    * This is useful when localised strings are provided for multiple languages
@@ -311,6 +383,21 @@ public:
                           const FontDescription& preferredFontDescription,
                           PointSize26Dot6        requestedPointSize = DEFAULT_POINT_SIZE,
                           bool                   preferColor        = false);
+
+  /**
+   * @brief Finds a covering fallback in the request language's font order.
+   * @param[in] character Character requiring coverage.
+   * @param[in] fontDescription Preferred family and style.
+   * @param[in] requestedPointSize Size in 26.6 points.
+   * @param[in] preferColor Whether color fonts are preferred.
+   * @param[in] language Canonical language; empty uses FindFallbackFont() policy.
+   * @return FontId of a usable font, or zero if none can be loaded.
+   */
+  FontId FindFallbackFont(Character              character,
+                          const FontDescription& fontDescription,
+                          PointSize26Dot6        requestedPointSize,
+                          bool                   preferColor,
+                          const std::string&     language);
 
   /**
    * @brief Retrieve the unique identifier for a font.
@@ -340,6 +427,22 @@ public:
                    PointSize26Dot6        requestedPointSize = DEFAULT_POINT_SIZE,
                    FaceIndex              faceIndex          = 0,
                    Property::Map*         variationsMapPtr   = nullptr);
+
+  /**
+   * @brief Selects a font using a canonical request language.
+   * @param[in] fontDescription Requested family and style.
+   * @param[in] requestedPointSize Size in 26.6 points.
+   * @param[in] faceIndex Face index; explicit selection currently accepts only zero.
+   * @param[in] variationsMapPtr Optional variable-font coordinates, borrowed during the call.
+   * @param[in] language Canonical language; empty uses the legacy system selection.
+   * @return Client-local FontId, or zero on selection/loading failure.
+   * @note Face index zero is not a single-face guarantee; collection support is not provided.
+   */
+  FontId GetFontId(const FontDescription& fontDescription,
+                   PointSize26Dot6        requestedPointSize,
+                   FaceIndex              faceIndex,
+                   Property::Map*         variationsMapPtr,
+                   const std::string&     language);
 
   /**
    * @brief Retrieves a unique font identifier for a given bitmap font.
@@ -448,13 +551,18 @@ public:
   /**
    * @brief Create a bitmap representation of a glyph.
    *
-   * @note The caller is responsible for deallocating the bitmap data @p data.buffer using delete[].
+   * @note GlyphBufferData releases its buffer with free() when isBufferOwned is true.
+   * Otherwise the buffer is borrowed from the font cache and must not be freed by the caller.
+   * A glyph can have metrics without bitmap pixels; in that case data.buffer may be nullptr.
+   * For fixed bitmap fonts, pass the GlyphInfo width and height for canonical output.
+   * Each zero dimension uses the current cached bitmap's dimension. Custom sizes
+   * and zero dimensions can depend on prior metrics resizing and cache eviction.
    *
    * @param[in]  fontId           The identifier of the font.
    * @param[in]  glyphIndex       The index of a glyph within the specified font.
    * @param[in]  isItalicRequired Whether the glyph requires italic style.
    * @param[in]  isBoldRequired   Whether the glyph requires bold style.
-   * @param[out] data             The bitmap data.
+   * @param[in,out] data          The bitmap data, including desired fixed bitmap dimensions.
    * @param[in]  outlineWidth     The width of the glyph outline in pixels.
    */
   void CreateBitmap(FontId fontId, GlyphIndex glyphIndex, bool isItalicRequired, bool isBoldRequired, GlyphBufferData& data, int outlineWidth);
@@ -462,11 +570,15 @@ public:
   /**
    * @brief Create a bitmap representation of a glyph.
    *
+   * @note Returns owned pixels. For fixed bitmap fonts, the implicit zero dimensions
+   * use the current cached bitmap size; this need not be the canonical point size.
+   *
    * @param[in] fontId The identifier of the font.
    * @param[in] glyphIndex The index of a glyph within the specified font.
    * @param[in] outlineWidth The width of the glyph outline in pixels.
    *
-   * @return A valid PixelData, or an empty handle if the glyph could not be rendered.
+   * @return A valid PixelData, or an empty handle if the glyph has no bitmap pixels
+   *         (including zero-area glyphs) or could not be rendered. Glyph metrics are independent.
    */
   PixelData CreateBitmap(FontId fontId, GlyphIndex glyphIndex, int outlineWidth);
 
@@ -496,6 +608,14 @@ public:
    * @return The ellipsis glyph.
    */
   const GlyphInfo& GetEllipsisGlyph(PointSize26Dot6 requestedPointSize);
+
+  /**
+   * @brief Retrieves the platform-default ellipsis glyph for a canonical language.
+   * @param[in] requestedPointSize Requested size in 26.6 points.
+   * @param[in] language Canonical language; empty preserves GetEllipsisGlyph() policy.
+   * @return Borrowed cached glyph, or an empty glyph on selection/loading failure.
+   */
+  const GlyphInfo& GetEllipsisGlyph(PointSize26Dot6 requestedPointSize, const std::string& language);
 
   /**
    * @brief Whether the given glyph @p glyphIndex is a color glyph.
