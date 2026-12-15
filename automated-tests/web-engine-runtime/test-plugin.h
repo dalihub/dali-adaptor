@@ -24,7 +24,7 @@
 
 namespace Dali
 {
-// Only construction, profile-based creation and destruction are used here.
+// Only construction, profile-based creation, incognito state and destruction are used here.
 class RuntimeTestPlugin : public WebEnginePlugin
 {
 public:
@@ -46,7 +46,7 @@ public:
 
   bool IsIncognito() const override
   {
-    throw std::logic_error("Unexpected WebEnginePlugin call");
+    return mIncognito;
   }
 
   WebEngineSettings& GetSettings() const override
@@ -649,5 +649,7 @@ public:
     throw std::logic_error("Unexpected WebEnginePlugin call");
   }
 
+
+  bool mIncognito = false;
 };
 } // namespace Dali

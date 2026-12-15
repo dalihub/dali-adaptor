@@ -73,11 +73,17 @@ public:
 
   /**
    * @brief Get context of WebEngine.
+   * @param[in] isIncognito Whether to get the incognito context. While a legacy
+   * incognito view created by Create(argc, argv) is alive, its shared context is returned.
+   * @note The returned incognito context is valid only while such a view is alive.
    */
   static Dali::WebEngineContext* GetContext(bool isIncognito);
 
   /**
    * @brief Get cookie manager of WebEngine.
+   * @param[in] isIncognito Whether to get the incognito cookie manager. While a legacy
+   * incognito view created by Create(argc, argv) is alive, its shared cookie manager is returned.
+   * @note The returned incognito cookie manager is valid only while such a view is alive.
    */
   static Dali::WebEngineCookieManager* GetCookieManager(bool isIncognito);
 
@@ -138,10 +144,13 @@ public:
    * @brief Initializes a native-image WebEngine once.
    * Repeated calls before Destroy() are rejected. Failures are logged; use
    * InitializeNativeImageRendering() when a success result is required.
-   * Uses the default profile. The process-wide arguments are considered only if
-   * this call starts the runtime and WebEngineRuntime::SetArguments() has not
-   * succeeded. A failure to validate or store these arguments is logged, and
-   * runtime initialization proceeds.
+   * Uses the default profile, or the incognito profile shared by legacy views when
+   * an argument contains "--incognito". If the backend cannot create that profile,
+   * the failure is logged and the default profile is used. The shared incognito
+   * profile is released with the last view using it. The process-wide arguments
+   * are considered only if this call starts the runtime and
+   * WebEngineRuntime::SetArguments() has not succeeded. A failure to validate or
+   * store these arguments is logged, and runtime initialization proceeds.
    *
    * @param[in] width The width of Web
    * @param[in] height The height of Web
