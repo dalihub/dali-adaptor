@@ -65,45 +65,26 @@ namespace {
 
 constexpr const uid_t kRegularUidMin = 5000;
 
-std::shared_ptr<rpc_port::implview::LocalExecution> TizenActionView_context_;
-
-std::shared_ptr<rpc_port::implview::LocalExecution> GetListeningLocalContext() {
-  auto local = std::atomic_load(&TizenActionView_context_);
-  if (local && local->IsListening())
-    return local;
-
-  _E("Server is not ready");
-  return nullptr;
-}
-
-int DispatchLocal(const std::shared_ptr<rpc_port::implview::LocalExecution>& local,
-                  std::function<void(rpc_port::implview::LocalExecution&)> request) {
-  auto* context = local->GetContext();
-  if (g_main_context_is_owner(context)) {
-    request(*local);
-    return RPC_PORT_ERROR_NONE;
-  }
-
-  std::unique_ptr<GSource, decltype(&g_source_unref)> source(g_idle_source_new(), g_source_unref);
-  if (!source) {
+bool IdleAddOnce(GMainContext* context, std::function<void()>* func) {
+  auto* source = g_idle_source_new();
+  if (source == nullptr) {
     _E("Failed to create idle source");
-    return RPC_PORT_ERROR_OUT_OF_MEMORY;
+    return false;
   }
 
-  // Queued requests belong to this specific stub and must expire when it stops.
-  auto* callback = new std::function<void()>([weak = std::weak_ptr(local), request = std::move(request)] {
-    auto target = weak.lock();
-    if (target && target->IsListening())
-      request(*target);
-  });
-  g_source_set_callback(source.get(), [](gpointer data) -> gboolean {
-    (*static_cast<std::function<void()>*>(data))();
+  g_source_set_callback(source, static_cast<GSourceFunc>(
+  [](gpointer user_data) {
+    auto* cb = static_cast<std::function<void()>*>(user_data);
+    (*cb)();
+    delete cb;
     return G_SOURCE_REMOVE;
-  }, callback, [](gpointer data) {
-    delete static_cast<std::function<void()>*>(data);
-  });
-  return g_source_attach(source.get(), context) ? RPC_PORT_ERROR_NONE : RPC_PORT_ERROR_IO_ERROR;
+  }), func, nullptr);
+  g_source_attach(source, context);
+  g_source_unref(source);
+  return true;
 }
+
+std::shared_ptr<rpc_port::implview::LocalExecution> TizenActionView_context_;
 
 constexpr const char kActionServiceAppId[] = "d::org.tizen.action-framework.service";
 constexpr const char kActionServicePortName[] = "ActionService";
@@ -2886,13 +2867,11 @@ TizenActionView::TizenActionView() {
   rpc_port_stub_add_disconnected_event_cb(stub_, OnDisconnectedCb, this);
   rpc_port_stub_add_received_event_cb(stub_, OnReceivedCb, this);
 
-  auto local = std::make_shared<LocalExecution>("TizenActionView", this);
-  std::atomic_store(&TizenActionView_context_, std::move(local));
+  TizenActionView_context_ = std::make_unique<LocalExecution>("TizenActionView", this);
 }
 
 TizenActionView::~TizenActionView() {
   _W("TizenActionView dtor");
-  TizenActionView_context_->SetListening(false);
   for (auto& service : services_) {
     if(!service->GetInstance().empty())
     service->OnTerminate();
@@ -2901,7 +2880,7 @@ TizenActionView::~TizenActionView() {
       TizenActionView_context_->Disconnect(service->GetContext());
   }
 
-  std::atomic_store(&TizenActionView_context_, std::shared_ptr<LocalExecution>{});
+  TizenActionView_context_.reset();
   if (stub_ != nullptr)
     rpc_port_stub_destroy(stub_);
 }
@@ -3036,7 +3015,6 @@ void TizenActionView::OnLocalReceived(void* context, rpc_port_parcel_h parcel) {
 
   if (service.get() == nullptr) {
     _E("Failed to find TizenActionView context. context(%p)", context);
-    rpc_port_parcel_destroy(parcel);
     return;
   }
 
@@ -3048,41 +3026,74 @@ void TizenActionView::OnLocalReceived(void* context, rpc_port_parcel_h parcel) {
 }  // namespace rpc_port
 
 EXPORT_API int rpc_port_stub_tizen_action_view_lem_TizenActionView_connect(void* context, const char* sender, const char* instance, bool sync) {
-  auto local = GetListeningLocalContext();
-  if (!local)
+  if (TizenActionView_context_.get() == nullptr || !TizenActionView_context_->IsListening()) {
+    _E("Server is not ready");
     return RPC_PORT_ERROR_IO_ERROR;
+  }
 
-  return DispatchLocal(local, [context, sender = std::string(sender), instance = std::string(instance), sync](auto& target) {
-    target.OnConnected(context, sender, instance, sync);
+  std::string sender_str(sender);
+  std::string instance_str(instance);
+  if (gettid() == getpid()) {
+    TizenActionView_context_->OnConnected(context, sender, instance, sync);
+    return RPC_PORT_ERROR_NONE;
+  }
+
+  auto* func = new std::function<void()>([context, sender_str, instance_str, sync] {
+    TizenActionView_context_->OnConnected(context, sender_str, instance_str, sync);
   });
+  if (!IdleAddOnce(TizenActionView_context_->GetContext(), func)) {
+    delete func;
+    return RPC_PORT_ERROR_OUT_OF_MEMORY;
+  }
+
+  return RPC_PORT_ERROR_NONE;
 }
 
 EXPORT_API int rpc_port_stub_tizen_action_view_lem_TizenActionView_disconnect(void* context, const char* sender, const char* instance) {
-  auto local = GetListeningLocalContext();
-  if (!local)
+  if (TizenActionView_context_.get() == nullptr || !TizenActionView_context_->IsListening()) {
+    _E("Server is not ready");
     return RPC_PORT_ERROR_IO_ERROR;
+  }
 
-  return DispatchLocal(local, [context, sender = std::string(sender), instance = std::string(instance)](auto& target) {
-    target.OnDisconnected(context, sender, instance);
+  std::string sender_str(sender);
+  std::string instance_str(instance);
+  if (gettid() == getpid()) {
+    TizenActionView_context_->OnDisconnected(context, sender, instance);
+    return RPC_PORT_ERROR_NONE;
+  }
+
+  auto* func = new std::function<void()>([context, sender_str, instance_str] {
+    TizenActionView_context_->OnDisconnected(context, sender_str, instance_str);
   });
+  if (!IdleAddOnce(TizenActionView_context_->GetContext(), func)) {
+    delete func;
+    return RPC_PORT_ERROR_OUT_OF_MEMORY;
+  }
+
+  return RPC_PORT_ERROR_NONE;
 }
 
 EXPORT_API int rpc_port_stub_tizen_action_view_lem_TizenActionView_send(void* context, rpc_port_parcel_h parcel) {
-  auto local = GetListeningLocalContext();
-  if (!local || !dl_rpc_port_parcel_clone)
+  if (TizenActionView_context_.get() == nullptr || !TizenActionView_context_->IsListening()) {
+    _E("Server is not ready");
     return RPC_PORT_ERROR_IO_ERROR;
+  }
 
   rpc_port_parcel_h cloned_parcel = nullptr;
-  int ret = dl_rpc_port_parcel_clone(&cloned_parcel, parcel);
-  if (ret != RPC_PORT_ERROR_NONE)
-    return ret;
+  dl_rpc_port_parcel_clone(&cloned_parcel, parcel);
+  if (gettid() == getpid()) {
+    TizenActionView_context_->OnReceived(context, cloned_parcel);
+    return RPC_PORT_ERROR_NONE;
+  }
 
-  auto pending = std::shared_ptr<rpc_port_parcel_h>(new rpc_port_parcel_h(cloned_parcel), [](rpc_port_parcel_h* handle) {
-    if (*handle)
-      rpc_port_parcel_destroy(*handle);
-    delete handle;
+  auto* func = new std::function<void()>([context, cloned_parcel] {
+    TizenActionView_context_->OnReceived(context, cloned_parcel);
   });
-  return DispatchLocal(local, [context, pending = std::move(pending)](auto& target) {
-    target.OnReceived(context, std::exchange(*pending, nullptr));
-  });
+  if (!IdleAddOnce(TizenActionView_context_->GetContext(), func)) {
+    delete func;
+    return RPC_PORT_ERROR_OUT_OF_MEMORY;
+  }
+
+  return RPC_PORT_ERROR_NONE;
 }
+
