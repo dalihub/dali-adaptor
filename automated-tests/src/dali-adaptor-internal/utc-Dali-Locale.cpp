@@ -20,6 +20,7 @@
 #include <dali/integration-api/adaptor-framework/locale-context.h>
 #include <dali/internal/system/common/locale-context.h>
 #include <dali/internal/system/common/locale-utils.h>
+#include <dali/public-api/adaptor-framework/locale/locale-utils.h>
 
 #include <clocale>
 #include <string>
@@ -252,8 +253,9 @@ int UtcDaliExplicitLanguageDirection(void)
   };
   for(const auto& item : cases)
   {
-    DALI_TEST_EQUALS(Dali::Integration::LocaleContext::GetDirection(item.language),
-                     item.rtl ? LayoutDirection::RIGHT_TO_LEFT : LayoutDirection::LEFT_TO_RIGHT, TEST_LOCATION);
+    const auto expected = item.rtl ? LayoutDirection::RIGHT_TO_LEFT : LayoutDirection::LEFT_TO_RIGHT;
+    DALI_TEST_EQUALS(Integration::LocaleContext::GetDirection(item.language), expected, TEST_LOCATION);
+    DALI_TEST_EQUALS(LocaleUtils::GetLayoutDirection(item.language), expected, TEST_LOCATION);
   }
   DALI_TEST_EQUALS(std::string(setlocale(LC_ALL, nullptr)), processLocale, TEST_LOCATION);
   DALI_TEST_EQUALS(TextAbstraction::GetLocaleFull(), locale, TEST_LOCATION);
