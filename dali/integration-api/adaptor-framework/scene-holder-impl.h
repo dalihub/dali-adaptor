@@ -80,12 +80,14 @@ public:
    *
    * A SceneHolder starts as UNDECIDED: nobody has shown or hidden it yet, and IsVisible() reports
    * it as visible, as it always has. A subclass that can be shown and hidden moves it to VISIBLE
-   * or HIDDEN; Window does so from Show() and Hide(). UNDECIDED lets the adaptor tell the default
-   * window that nobody has touched from one that the application has already shown.
+   * or HIDDEN; Window does so from Show() and Hide(), and only from there. UNDECIDED lets the
+   * adaptor tell the default window that nobody has touched from one that the application has
+   * already shown. A subclass may report an UNDECIDED SceneHolder differently from IsVisible():
+   * a Window that is left for its creator to show is not visible until it is shown.
    */
   enum class Visibility : uint8_t
   {
-    UNDECIDED, ///< Neither shown nor hidden yet. IsVisible() reports true.
+    UNDECIDED, ///< Neither shown nor hidden yet. IsVisible() reports true unless a subclass overrides it.
     VISIBLE,   ///< Shown.
     HIDDEN     ///< Hidden.
   };

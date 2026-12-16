@@ -249,6 +249,17 @@ public: // AdaptorInternalServices implementation
   virtual bool AddWindow(Dali::Integration::SceneHolder childWindow);
 
   /**
+   * @brief Checks whether the given scene holder is the default window of this adaptor.
+   *
+   * The default window is the one the adaptor was created with. Every other scene holder is
+   * added afterwards through AddWindow().
+   *
+   * @param[in] sceneHolder The scene holder to check
+   * @return True if it is the default window
+   */
+  bool IsDefaultWindow(const Dali::Internal::Adaptor::SceneHolder& sceneHolder) const;
+
+  /**
    * Removes an existing Window instance from the Adaptor
    * @param[in]  window The Window instance
    */
