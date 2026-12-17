@@ -20,6 +20,7 @@
 
 // EXTERNAL INCLUDES
 #include <dali/public-api/common/dali-utility.h>
+#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/images/pixel-buffer.h>
 #include <cstdio>
 #include <cstdlib>
@@ -292,8 +293,8 @@ bool LoadBitmapFromWbmp(const Dali::ImageLoader::Input& input, Dali::PixelBuffer
         // memset whole 8 bits
         // outputPixels filled 4 bytes in one operation.
         // cachedCalculation4BitTo4ByteTable calculated in compile-time.
-        *(reinterpret_cast<uint32_t*>(outputPixels + 0)) = cachedCalculation4BitTo4ByteTable[((*inputPixels) >> 4) & 0x0f];
-        *(reinterpret_cast<uint32_t*>(outputPixels + 4)) = cachedCalculation4BitTo4ByteTable[(*inputPixels) & 0x0f];
+        *(Dali::AssumeAlignedCast<uint32_t*>(outputPixels + 0)) = cachedCalculation4BitTo4ByteTable[((*inputPixels) >> 4) & 0x0f];
+        *(Dali::AssumeAlignedCast<uint32_t*>(outputPixels + 4)) = cachedCalculation4BitTo4ByteTable[(*inputPixels) & 0x0f];
         outputPixels += 8;
         ++inputPixels;
       }

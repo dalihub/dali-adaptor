@@ -23,6 +23,7 @@
 #include <dali/devel-api/object/type-registry.h>
 #include <dali/integration-api/debug.h>
 #include <dali/integration-api/locale-numeric-guard.h>
+#include <dali/public-api/common/type-traits.h>
 
 #ifndef THORVG_SUPPORT
 // INTERNAL INCLUDES
@@ -363,11 +364,11 @@ Dali::PixelBuffer VectorImageRenderer::Rasterize(uint32_t width, uint32_t height
   }
 
 #ifdef THORVG_VERSION_1
-  mSwCanvas->target(reinterpret_cast<uint32_t*>(pBuffer), width, width, height, tvg::ColorSpace::ABGR8888);
+  mSwCanvas->target(Dali::AssumeAlignedCast<uint32_t*>(pBuffer), width, width, height, tvg::ColorSpace::ABGR8888);
   DALI_LOG_INFO(gVectorImageLogFilter, Debug::Verbose, "Buffer[%p] size[%d x %d]! [%p]\n", pBuffer, width, height, this);
   ApplyAspectFitSize(mPicture, mDefaultWidth, mDefaultHeight, width, height);
 #else
-  mSwCanvas->target(reinterpret_cast<uint32_t*>(pBuffer), width, width, height, tvg::SwCanvas::ABGR8888);
+  mSwCanvas->target(Dali::AssumeAlignedCast<uint32_t*>(pBuffer), width, width, height, tvg::SwCanvas::ABGR8888);
   DALI_LOG_INFO(gVectorImageLogFilter, Debug::Verbose, "Buffer[%p] size[%d x %d]! [%p]\n", pBuffer, width, height, this);
   mPicture->size(width, height);
 #endif

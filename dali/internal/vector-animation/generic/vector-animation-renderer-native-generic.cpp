@@ -21,6 +21,7 @@
 // EXTERNAL INCLUDES
 #include <dali/integration-api/debug.h>
 #include <dali/internal/vector-animation/common/vector-animation-renderer-event-manager.h>
+#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/rendering/texture-set.h>
 #include <chrono>
 #include <cstring>
@@ -158,7 +159,7 @@ bool VectorAnimationRendererNativeGeneric::Render(uint32_t frameNumber)
 
       // Use CPU buffer for rendering
       // CPU RGBA8888 = memory [R,G,B,A] on LE -> tvg::ABGR8888
-      uint32_t* targetBuffer = reinterpret_cast<uint32_t*>(renderingDataImpl->mBuffer.data());
+      uint32_t* targetBuffer = Dali::AssumeAlignedCast<uint32_t*>(renderingDataImpl->mBuffer.data());
       uint32_t  targetStride = renderingDataImpl->mWidth;
       uint32_t  targetWidth  = renderingDataImpl->mWidth;
       uint32_t  targetHeight = renderingDataImpl->mHeight;

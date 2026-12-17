@@ -29,7 +29,12 @@
 #include <system_settings.h>
 #include <tizen.h>
 #include <unistd.h>
+
+// Suppress warnings from widget base headers which are not part of Dali codebase
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #include <widget_base.hh>
+#pragma GCC diagnostic pop
 
 // INTERNAL INCLUDES
 #include <dali/internal/adaptor/common/framework.h>

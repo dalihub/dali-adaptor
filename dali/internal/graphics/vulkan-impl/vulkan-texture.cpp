@@ -19,6 +19,7 @@
 
 // EXTERNAL HEADERS
 #include <dali/public-api/common/dali-utility.h>
+#include <dali/public-api/common/type-traits.h>
 
 // INTERNAL HEADERS
 #include <dali/devel-api/adaptor-framework/native-image-queue.h>
@@ -1031,11 +1032,11 @@ inline std::vector<uint8_t> ConvertRGBPackedFloatToRGBA16(const void* pData, uin
   auto inData = reinterpret_cast<const uint8_t*>(pData);
 
   rgbaBuffer.resize(width * height * 8);
-  auto outData = reinterpret_cast<uint16_t*>(rgbaBuffer.data());
+  auto outData = Dali::AssumeAlignedCast<uint16_t*>(rgbaBuffer.data());
   auto outIdx  = 0u;
   for(auto i = 0u; i < sizeInBytes; i += 4)
   {
-    uint32_t packed = *reinterpret_cast<const uint32_t*>(inData + i);
+    uint32_t packed = *Dali::AssumeAlignedCast<const uint32_t*>(inData + i);
     uint32_t r      = (packed >> 0) & 0x7ff;
     uint32_t g      = (packed >> 11) & 0x7ff;
     uint32_t b      = (packed >> 22) & 0x3ff;
@@ -1056,12 +1057,12 @@ inline std::vector<uint8_t> ConvertRGBPackedFloatToRGBA16(const void* pData, uin
 inline void WriteRGBPackedFloatToRGBA16(const void* pData, uint32_t sizeInBytes, uint32_t width, uint32_t height, uint32_t rowStride, void* pOutput)
 {
   auto inData  = reinterpret_cast<const uint8_t*>(pData);
-  auto outData = reinterpret_cast<uint16_t*>(pOutput);
+  auto outData = Dali::AssumeAlignedCast<uint16_t*>(pOutput);
   auto outIdx  = 0u;
 
   for(auto i = 0u; i < sizeInBytes; i += 4)
   {
-    uint32_t packed = *reinterpret_cast<const uint32_t*>(inData + i);
+    uint32_t packed = *Dali::AssumeAlignedCast<const uint32_t*>(inData + i);
     uint32_t r      = (packed >> 0) & 0x7ff;
     uint32_t g      = (packed >> 11) & 0x7ff;
     uint32_t b      = (packed >> 22) & 0x3ff;
@@ -1083,10 +1084,10 @@ inline std::vector<uint8_t> ConvertRGB16FloatToRGBA16(const void* pData, uint32_
   //@todo: use stride if non-zero
   std::vector<uint8_t> rgbaBuffer{};
 
-  auto inData = reinterpret_cast<const uint16_t*>(pData);
+  auto inData = Dali::AssumeAlignedCast<const uint16_t*>(pData);
 
   rgbaBuffer.resize(width * height * 4 * sizeof(uint16_t));
-  auto outData     = reinterpret_cast<uint16_t*>(rgbaBuffer.data());
+  auto outData     = Dali::AssumeAlignedCast<uint16_t*>(rgbaBuffer.data());
   auto outIdx      = 0u;
   auto sizeInWords = sizeInBytes / 2;
   for(auto i = 0u; i < sizeInWords; i += 3)
@@ -1103,8 +1104,8 @@ inline std::vector<uint8_t> ConvertRGB16FloatToRGBA16(const void* pData, uint32_
 
 inline void WriteRGB16FloatToRGBA16(const void* pData, uint32_t sizeInBytes, uint32_t width, uint32_t height, uint32_t rowStride, void* pOutput)
 {
-  auto inData  = reinterpret_cast<const uint16_t*>(pData);
-  auto outData = reinterpret_cast<uint16_t*>(pOutput);
+  auto inData  = Dali::AssumeAlignedCast<const uint16_t*>(pData);
+  auto outData = Dali::AssumeAlignedCast<uint16_t*>(pOutput);
   auto outIdx  = 0u;
 
   auto sizeInWords = sizeInBytes / 2;

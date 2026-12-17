@@ -22,6 +22,7 @@
 #include <dali/devel-api/adaptor-framework/native-image-queue.h>
 #include <dali/integration-api/debug.h>
 #include <dali/internal/vector-animation/common/vector-animation-renderer-event-manager.h>
+#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/rendering/texture-set.h>
 
 namespace DALI_NAMESPACE
@@ -208,7 +209,7 @@ bool VectorAnimationRendererNativeTizen::Render(uint32_t frameNumber)
       }
 
       // NativeQueue BGRA8888 = TBM_FORMAT_ARGB8888 -> tvg::ARGB8888
-      uint32_t* targetBuffer = reinterpret_cast<uint32_t*>(buffer);
+      uint32_t* targetBuffer = Dali::AssumeAlignedCast<uint32_t*>(buffer);
       uint32_t  targetStride = stride / 4;
       mCanvas->target(targetBuffer, targetStride, width, height, tvg::ColorSpace::ARGB8888);
       mCanvas->update();
