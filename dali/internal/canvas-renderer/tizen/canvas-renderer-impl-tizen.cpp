@@ -20,7 +20,6 @@
 
 // EXTERNAL INCLUDES
 #include <dali/integration-api/debug.h>
-#include <dali/public-api/common/type-traits.h>
 
 // INTERNAL INCLUDES
 
@@ -106,10 +105,10 @@ bool CanvasRendererTizen::OnRasterize()
 
 #ifdef THORVG_VERSION_1
     mTvgCanvas->sync();
-    mTvgCanvas->target(Dali::AssumeAlignedCast<uint32_t*>(buffer), stride / 4, width, height, tvg::ColorSpace::ARGB8888);
+    mTvgCanvas->target(reinterpret_cast<uint32_t*>(buffer), stride / 4, width, height, tvg::ColorSpace::ARGB8888);
     mTvgCanvas->update();
 #else
-    mTvgCanvas->target(Dali::AssumeAlignedCast<uint32_t*>(buffer), stride / 4, width, height, tvg::SwCanvas::ARGB8888);
+    mTvgCanvas->target(reinterpret_cast<uint32_t*>(buffer), stride / 4, width, height, tvg::SwCanvas::ARGB8888);
     mTvgCanvas->update(mTvgRoot);
 #endif
 

@@ -20,7 +20,6 @@
 
 // EXTERNAL INCLUDES
 #include <dali/integration-api/debug.h>
-#include <dali/public-api/common/type-traits.h>
 
 // INTERNAL INCLUDES
 #include <dali/public-api/images/pixel-buffer.h>
@@ -119,9 +118,9 @@ void CanvasRendererGeneric::OnMakeTargetBuffer(const Vector2& size)
   mPixelBuffer.SetAlphaPreMultiplied(true);
 
 #ifdef THORVG_VERSION_1
-  mTvgCanvas->target(Dali::AssumeAlignedCast<uint32_t*>(pBuffer), static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height), tvg::ColorSpace::ARGB8888);
+  mTvgCanvas->target(reinterpret_cast<uint32_t*>(pBuffer), static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height), tvg::ColorSpace::ARGB8888);
 #else
-  mTvgCanvas->target(Dali::AssumeAlignedCast<uint32_t*>(pBuffer), size.width, size.width, size.height, tvg::SwCanvas::ARGB8888);
+  mTvgCanvas->target(reinterpret_cast<uint32_t*>(pBuffer), size.width, size.width, size.height, tvg::SwCanvas::ARGB8888);
 #endif
 #endif
 }

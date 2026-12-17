@@ -19,7 +19,6 @@
 
 // EXTERNAL HEADERS
 #include <dali/public-api/common/dali-utility.h>
-#include <dali/public-api/common/type-traits.h>
 #if defined(DALI_PROFILE_WINDOWS)
 #include <process.h>
 #else
@@ -72,8 +71,8 @@ using Integration::GlAbstraction;
 template<class A, class B>
 inline bool memcmp4(A* a, B* b, uint32_t size)
 {
-  auto* pa = Dali::AssumeAlignedCast<const uint32_t*>(a);
-  auto* pb = Dali::AssumeAlignedCast<const uint32_t*>(b);
+  auto* pa = reinterpret_cast<const uint32_t*>(a);
+  auto* pb = reinterpret_cast<const uint32_t*>(b);
   size >>= 2;
   while(size > 0u)
   {
@@ -466,17 +465,17 @@ void ProgramImpl::UpdateStandaloneUniformBlock(const char* ptr)
       {
         case UniformSetter::Type::FLOAT:
         {
-          (gl->*(setter.uniformfProc))(info.location, info.arraySize, Dali::AssumeAlignedCast<const float*>(&ptr[offset]));
+          (gl->*(setter.uniformfProc))(info.location, info.arraySize, reinterpret_cast<const float*>(&ptr[offset]));
           break;
         }
         case UniformSetter::Type::INT:
         {
-          (gl->*(setter.uniformiProc))(info.location, info.arraySize, Dali::AssumeAlignedCast<const int*>(&ptr[offset]));
+          (gl->*(setter.uniformiProc))(info.location, info.arraySize, reinterpret_cast<const int*>(&ptr[offset]));
           break;
         }
         case UniformSetter::Type::MATRIX:
         {
-          (gl->*(setter.uniformMatrixProc))(info.location, info.arraySize, GL_FALSE, Dali::AssumeAlignedCast<const float*>(&ptr[offset]));
+          (gl->*(setter.uniformMatrixProc))(info.location, info.arraySize, GL_FALSE, reinterpret_cast<const float*>(&ptr[offset]));
           break;
         }
         case UniformSetter::Type::UNDEFINED:

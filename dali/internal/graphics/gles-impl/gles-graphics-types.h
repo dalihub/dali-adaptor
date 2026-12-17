@@ -5,7 +5,6 @@
 #include <dali/graphics-api/graphics-types.h>
 #include <dali/integration-api/gl-abstraction.h>
 #include <dali/integration-api/gl-defines.h>
-#include <dali/public-api/common/type-traits.h>
 
 namespace DALI_NAMESPACE::Graphics::GLES
 {
@@ -1752,34 +1751,34 @@ struct IndirectPtr
 
   inline T* operator->()
   {
-    return Dali::AssumeAlignedCast<T*>(reinterpret_cast<uint8_t*>(*base) + ptr);
+    return reinterpret_cast<T*>((reinterpret_cast<uint8_t*>(*base) + ptr));
   }
 
   inline T& operator*()
   {
-    return *Dali::AssumeAlignedCast<T*>(reinterpret_cast<uint8_t*>(*base) + ptr);
+    return *reinterpret_cast<T*>((reinterpret_cast<uint8_t*>(*base) + ptr));
   }
 
   inline const T* operator->() const
   {
-    return Dali::AssumeAlignedCast<const T*>(reinterpret_cast<const uint8_t*>(*base) + ptr);
+    return reinterpret_cast<const T*>((reinterpret_cast<const uint8_t*>(*base) + ptr));
   }
 
   inline const T& operator*() const
   {
-    return *Dali::AssumeAlignedCast<const T*>(reinterpret_cast<const uint8_t*>(*base) + ptr);
+    return *reinterpret_cast<const T*>((reinterpret_cast<const uint8_t*>(*base) + ptr));
   }
 
   // Returns indirect pointer casted to requested type
   T* Ptr() const
   {
-    auto val = Dali::AssumeAlignedCast<T*>(reinterpret_cast<uint8_t*>(*base) + ptr);
+    auto val = reinterpret_cast<T*>((reinterpret_cast<uint8_t*>(*base) + ptr));
     return val;
   }
 
   inline T& operator[](int index)
   {
-    return Dali::AssumeAlignedCast<T*>(reinterpret_cast<uint8_t*>(*base) + ptr)[index];
+    return reinterpret_cast<T*>((reinterpret_cast<uint8_t*>(*base) + ptr))[index];
   }
 
   // Fake assignment operator for void* type

@@ -24,7 +24,6 @@
 #include <dali/integration-api/trace.h>
 #include <dali/public-api/common/dali-utility.h>
 #include <dali/public-api/common/dali-vector.h>
-#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/math/vector2.h>
 #include <stddef.h>
 #include <third-party/resampler/resampler.h>
@@ -1306,7 +1305,7 @@ void HalveScanlineInPlaceRGBA8888(uint8_t* const pixels, const uint32_t width)
   DebugAssertScanlineParameters(pixels, width);
   DALI_ASSERT_DEBUG(((reinterpret_cast<ptrdiff_t>(pixels) & 3u) == 0u) && "Pointer should be 4-byte aligned for performance on some platforms.");
 
-  uint32_t* const alignedPixels = Dali::AssumeAlignedCast<uint32_t*>(pixels);
+  uint32_t* const alignedPixels = reinterpret_cast<uint32_t*>(pixels);
 
   const uint32_t lastPair = EvenDown(width - 2);
 
@@ -1322,7 +1321,7 @@ void HalveScanlineInPlaceRGB565(uint8_t* pixels, uint32_t width)
   DebugAssertScanlineParameters(pixels, width);
   DALI_ASSERT_DEBUG(((reinterpret_cast<ptrdiff_t>(pixels) & 1u) == 0u) && "Pointer should be 2-byte aligned for performance on some platforms.");
 
-  uint16_t* const alignedPixels = Dali::AssumeAlignedCast<uint16_t*>(pixels);
+  uint16_t* const alignedPixels = reinterpret_cast<uint16_t*>(pixels);
 
   const uint32_t lastPair = EvenDown(width - 2);
 
@@ -1412,7 +1411,7 @@ inline void AverageScanlinesWithMultipleComponents(
     auto outScanlinePadding = (reinterpret_cast<std::ptrdiff_t>(outputScanline) & (sizeof(std::uint64_t) - 1));
     if((scanline1Padding == scanline2Padding) && (scanline1Padding == outScanlinePadding))
     {
-      const uint32_t padding = static_cast<uint32_t>((sizeof(std::uint64_t) - scanline1Padding) & (sizeof(std::uint64_t) - 1));
+      const auto padding = (sizeof(std::uint64_t) - scanline1Padding) & (sizeof(std::uint64_t) - 1);
 
       // Prepadding range calculate
       for(std::uint32_t i = 0; i < padding; ++i)
@@ -1423,11 +1422,11 @@ inline void AverageScanlinesWithMultipleComponents(
       }
 
       // Jump 8 components in one step
-      const std::uint64_t* const scanline18Step = Dali::AssumeAlignedCast<const std::uint64_t*>(scanline1 + padding);
-      const std::uint64_t* const scanline28Step = Dali::AssumeAlignedCast<const std::uint64_t*>(scanline2 + padding);
-      std::uint64_t* const       output8step    = Dali::AssumeAlignedCast<std::uint64_t*>(outputScanline + padding);
+      const std::uint64_t* const scanline18Step = reinterpret_cast<const std::uint64_t* const>(scanline1 + padding);
+      const std::uint64_t* const scanline28Step = reinterpret_cast<const std::uint64_t* const>(scanline2 + padding);
+      std::uint64_t* const       output8step    = reinterpret_cast<std::uint64_t* const>(outputScanline + padding);
 
-      const std::uint32_t totalStepCount = (totalComponentCount - padding) >> 3;
+      const std::uint32_t totalStepCount = (totalComponentCount) >> 3;
       component                          = static_cast<uint32_t>((totalStepCount << 3) + padding);
 
       // and for each step, calculate average of 8 bytes.
@@ -1441,7 +1440,7 @@ inline void AverageScanlinesWithMultipleComponents(
     else if(((scanline1Padding & (sizeof(std::uint32_t) - 1)) == (scanline2Padding & (sizeof(std::uint32_t) - 1))) &&
             ((scanline1Padding & (sizeof(std::uint32_t) - 1)) == (outScanlinePadding & (sizeof(std::uint32_t) - 1))))
     {
-      const uint32_t padding = static_cast<uint32_t>((sizeof(std::uint64_t) - scanline1Padding) & (sizeof(std::uint32_t) - 1));
+      const auto padding = (sizeof(std::uint64_t) - scanline1Padding) & (sizeof(std::uint32_t) - 1);
 
       // Prepadding range calculate
       for(std::uint32_t i = 0; i < padding; ++i)
@@ -1452,11 +1451,11 @@ inline void AverageScanlinesWithMultipleComponents(
       }
 
       // Jump 4 components in one step
-      const std::uint32_t* const scanline14Step = Dali::AssumeAlignedCast<const std::uint32_t*>(scanline1 + padding);
-      const std::uint32_t* const scanline24Step = Dali::AssumeAlignedCast<const std::uint32_t*>(scanline2 + padding);
-      std::uint32_t* const       output4step    = Dali::AssumeAlignedCast<std::uint32_t*>(outputScanline + padding);
+      const std::uint32_t* const scanline14Step = reinterpret_cast<const std::uint32_t* const>(scanline1 + padding);
+      const std::uint32_t* const scanline24Step = reinterpret_cast<const std::uint32_t* const>(scanline2 + padding);
+      std::uint32_t* const       output4step    = reinterpret_cast<std::uint32_t* const>(outputScanline + padding);
 
-      const std::uint32_t totalStepCount = (totalComponentCount - padding) >> 2;
+      const std::uint32_t totalStepCount = (totalComponentCount) >> 2;
       component                          = static_cast<uint32_t>((totalStepCount << 2) + padding);
 
       // and for each step, calculate average of 4 bytes.
@@ -1569,9 +1568,9 @@ void AverageScanlinesRGB565(const uint8_t* const scanline1,
   DALI_ASSERT_DEBUG(((reinterpret_cast<ptrdiff_t>(scanline2) & 1u) == 0u) && "Pointer should be 2-byte aligned for performance on some platforms.");
   DALI_ASSERT_DEBUG(((reinterpret_cast<ptrdiff_t>(outputScanline) & 1u) == 0u) && "Pointer should be 2-byte aligned for performance on some platforms.");
 
-  const uint16_t* const alignedScanline1 = Dali::AssumeAlignedCast<const uint16_t*>(scanline1);
-  const uint16_t* const alignedScanline2 = Dali::AssumeAlignedCast<const uint16_t*>(scanline2);
-  uint16_t* const       alignedOutput    = Dali::AssumeAlignedCast<uint16_t*>(outputScanline);
+  const uint16_t* const alignedScanline1 = reinterpret_cast<const uint16_t*>(scanline1);
+  const uint16_t* const alignedScanline2 = reinterpret_cast<const uint16_t*>(scanline2);
+  uint16_t* const       alignedOutput    = reinterpret_cast<uint16_t*>(outputScanline);
 
   for(uint32_t pixel = 0; pixel < width; ++pixel)
   {
@@ -1753,7 +1752,7 @@ inline void PointSampleAddressablePixels(const uint8_t* inPixels,
   {
     return;
   }
-  PIXEL* const   outAligned = Dali::AssumeAlignedCast<PIXEL*>(outPixels);
+  PIXEL* const   outAligned = reinterpret_cast<PIXEL*>(outPixels);
   const uint32_t deltaX     = (inputWidth << 16u) / desiredWidth;
   const uint32_t deltaY     = (inputHeight << 16u) / desiredHeight;
 
@@ -1762,7 +1761,7 @@ inline void PointSampleAddressablePixels(const uint8_t* inPixels,
   {
     // Round fixed point y coordinate to nearest integer:
     const uint32_t     integerY    = (inY + (1u << 15u)) >> 16u;
-    const PIXEL* const inAligned   = Dali::AssumeAlignedCast<const PIXEL*>(inPixels + inputStrideBytes * integerY);
+    const PIXEL* const inAligned   = reinterpret_cast<const PIXEL*>(inPixels + inputStrideBytes * integerY);
     const PIXEL* const inScanline  = &inAligned[0];
     PIXEL* const       outScanline = &outAligned[desiredWidth * outY];
 
@@ -2032,7 +2031,7 @@ inline void LinearSampleGeneric(const uint8_t* __restrict__ inPixels,
   {
     return;
   }
-  PIXEL* const   outAligned = Dali::AssumeAlignedCast<PIXEL*>(outPixels);
+  PIXEL* const   outAligned = reinterpret_cast<PIXEL*>(outPixels);
   const uint32_t deltaX     = (inputWidth << 16u) / desiredWidth;
   const uint32_t deltaY     = (inputHeight << 16u) / desiredHeight;
 
@@ -2049,8 +2048,8 @@ inline void LinearSampleGeneric(const uint8_t* __restrict__ inPixels,
     DALI_ASSERT_DEBUG(integerY1 < inputHeight);
     DALI_ASSERT_DEBUG(integerY2 < inputHeight);
 
-    const PIXEL* const inScanline1 = Dali::AssumeAlignedCast<const PIXEL*>(inPixels + inputStrideBytes * integerY1);
-    const PIXEL* const inScanline2 = Dali::AssumeAlignedCast<const PIXEL*>(inPixels + inputStrideBytes * integerY2);
+    const PIXEL* const inScanline1 = reinterpret_cast<const PIXEL*>(inPixels + inputStrideBytes * integerY1);
+    const PIXEL* const inScanline2 = reinterpret_cast<const PIXEL*>(inPixels + inputStrideBytes * integerY2);
 
     LinearSampleRowGeneric<PIXEL, BilinearFilter>(inScanline1, inScanline2, inputWidth, outScanline, desiredWidth, deltaX, inputYWeight);
     inY += deltaY;
@@ -2070,7 +2069,7 @@ void LinearSampleRgbRow(const uint8_t* top, const uint8_t* bottom, uint32_t widt
   else
   {
     DALI_ASSERT_DEBUG(format == Pixel::RGBA8888);
-    LinearSampleRowGeneric<Pixel4Bytes, BilinearFilter4Bytes>(Dali::AssumeAlignedCast<const Pixel4Bytes*>(top), Dali::AssumeAlignedCast<const Pixel4Bytes*>(bottom), width, Dali::AssumeAlignedCast<Pixel4Bytes*>(output), outputWidth, deltaX, verticalWeight);
+    LinearSampleRowGeneric<Pixel4Bytes, BilinearFilter4Bytes>(reinterpret_cast<const Pixel4Bytes*>(top), reinterpret_cast<const Pixel4Bytes*>(bottom), width, reinterpret_cast<Pixel4Bytes*>(output), outputWidth, deltaX, verticalWeight);
   }
 }
 

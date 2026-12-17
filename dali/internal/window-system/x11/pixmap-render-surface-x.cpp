@@ -334,7 +334,7 @@ void PixmapRenderSurfaceX::CreateRenderable()
 
     // clear the pixmap
     GC        graphicsContext;
-    XGCValues graphicsContextValues{};
+    XGCValues graphicsContextValues{0};
     graphicsContextValues.foreground = 0;
 
     graphicsContext = XCreateGC(display, mX11Pixmaps[i], GCForeground, &graphicsContextValues);

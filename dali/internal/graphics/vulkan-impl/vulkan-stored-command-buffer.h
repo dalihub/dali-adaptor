@@ -21,7 +21,6 @@
 #include <dali/graphics-api/graphics-command-buffer.h>
 #include <dali/graphics-api/graphics-types.h>
 #include <dali/internal/graphics/vulkan-impl/vulkan-types.h>
-#include <dali/public-api/common/type-traits.h>
 #include <cstdint>
 
 namespace DALI_NAMESPACE::Graphics::Vulkan
@@ -79,29 +78,29 @@ struct IndirectPtr
 
   inline T* operator->()
   {
-    return Dali::AssumeAlignedCast<T*>(reinterpret_cast<uint8_t*>(*base) + ptr);
+    return reinterpret_cast<T*>((reinterpret_cast<uint8_t*>(*base) + ptr));
   }
 
   inline T& operator*()
   {
-    return *Dali::AssumeAlignedCast<T*>(reinterpret_cast<uint8_t*>(*base) + ptr);
+    return *reinterpret_cast<T*>((reinterpret_cast<uint8_t*>(*base) + ptr));
   }
 
   // Returns indirect pointer cast to requested type
   [[nodiscard]] T* Ptr() const
   {
-    auto val = Dali::AssumeAlignedCast<T*>(reinterpret_cast<uint8_t*>(*base) + ptr);
+    auto val = reinterpret_cast<T*>((reinterpret_cast<uint8_t*>(*base) + ptr));
     return val;
   }
 
   inline T& operator[](int index)
   {
-    return Dali::AssumeAlignedCast<T*>(reinterpret_cast<uint8_t*>(*base) + ptr)[index];
+    return reinterpret_cast<T*>((reinterpret_cast<uint8_t*>(*base) + ptr))[index];
   }
 
   inline const T& At(int index) const
   {
-    return Dali::AssumeAlignedCast<const T*>(reinterpret_cast<const uint8_t*>(*base) + ptr)[index];
+    return reinterpret_cast<const T*>((reinterpret_cast<const uint8_t*>(*base) + ptr))[index];
   }
 
   // Fake assignment operator for void* type

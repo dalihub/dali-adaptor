@@ -22,7 +22,6 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <dali/integration-api/debug.h>
-#include <dali/public-api/common/type-traits.h>
 
 // INTERNAL INCLUDES
 #include <dali/integration-api/adaptor-framework/render-surface-interface.h>
@@ -218,7 +217,7 @@ bool NativeImageX::GetPixels(Dali::Vector<uint8_t>& pixbuf, unsigned& width, uns
           // Sweep through the image, doing a vertical flip, but handling each scanline as
           // an inlined intrinsic/builtin memcpy (should be fast):
           pixbuf.ResizeUninitialized(width * height * 4);
-          unsigned*      bufPtr        = Dali::AssumeAlignedCast<unsigned*>(&pixbuf[0]);
+          unsigned*      bufPtr        = reinterpret_cast<unsigned*>(&pixbuf[0]);
           const unsigned xDataLineSkip = pXImage->bytes_per_line;
           const size_t   copy_count    = static_cast<size_t>(width) * 4;
           pixelFormat                  = Pixel::BGRA8888;

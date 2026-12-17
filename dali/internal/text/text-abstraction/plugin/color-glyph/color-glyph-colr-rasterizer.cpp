@@ -26,8 +26,6 @@
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-paint-graph.h>
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-rasterizer.h>
 
-#include <dali/public-api/common/type-traits.h>
-
 // =====================================================================
 // When DALI_ENABLE_COLR_V1_RENDERER == 0: stubs only
 // No ThorVG or FreeType COLRv1 headers are included.
@@ -360,7 +358,7 @@ bool RenderRootPaintToRenderResult(
     return false;
   }
 
-  if(canvas->target(Dali::AssumeAlignedCast<uint32_t*>(buffer), bitmapWidth, bitmapWidth, bitmapHeight,
+  if(canvas->target(reinterpret_cast<uint32_t*>(buffer), bitmapWidth, bitmapWidth, bitmapHeight,
                     tvg::ColorSpace::ARGB8888) != tvg::Result::Success)
   {
     free(buffer);

@@ -21,12 +21,7 @@
 // EXTERNAL INCLUDES
 #include <dali/public-api/adaptor-framework/window.h>
 #include <string>
-
-// Suppress warnings from widget base headers which are not part of Dali codebase
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #include <widget_base.hh>
-#pragma GCC diagnostic pop
 
 namespace DALI_NAMESPACE
 {

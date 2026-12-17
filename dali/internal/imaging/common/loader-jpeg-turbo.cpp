@@ -32,7 +32,6 @@
 #include <memory>
 #include <utility>
 
-#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/images/pixel-buffer.h>
 #include <dali/public-api/object/property-array.h>
 #include <dali/public-api/object/property-map.h>
@@ -133,7 +132,7 @@ void JpegErrorHandler(j_common_ptr cinfo)
 {
   DALI_LOG_ERROR("JpegErrorHandler(): libjpeg-turbo fatal error in JPEG decoding.\n");
   /* cinfo->err really points to a JpegErrorState struct, so coerce pointer */
-  JpegErrorState* myerr = Dali::AssumeAlignedCast<JpegErrorState*>(cinfo->err);
+  JpegErrorState* myerr = reinterpret_cast<JpegErrorState*>(cinfo->err);
 
   /* Return control to the setjmp point */
   longjmp(myerr->jumpBuffer, 1);
