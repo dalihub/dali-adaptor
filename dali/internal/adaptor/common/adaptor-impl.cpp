@@ -726,6 +726,11 @@ bool Adaptor::AddWindow(Dali::Integration::SceneHolder childWindow)
   return true;
 }
 
+bool Adaptor::IsDefaultWindow(const Dali::Internal::Adaptor::SceneHolder& sceneHolder) const
+{
+  return !mWindows.empty() && mWindows.front() == &sceneHolder;
+}
+
 bool Adaptor::RemoveWindow(Dali::Integration::SceneHolder* childWindow)
 {
   Internal::Adaptor::SceneHolder& windowImpl = Dali::GetImplementation(*childWindow);

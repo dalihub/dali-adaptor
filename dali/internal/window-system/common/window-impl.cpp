@@ -296,6 +296,23 @@ void Window::OnAdaptorSet(Dali::Adaptor& adaptor)
     InitializeImeInfo();
   }
 
+  // A secondary window that is left for its creator to show is neither rendered nor presented
+  // until Show() is called. Its visibility stays undecided, since only Show() and Hide() decide
+  // it: a native window that has never been shown is not in the state a hidden one is in.
+  // This has to be settled before the accessibility bridge is told about the window below.
+  const bool waitsForShow = !IsRegardedAsShown();
+  if(waitsForShow)
+  {
+    if(DALI_LIKELY(mWindowSurface))
+    {
+      mWindowSurface->PausePresentation();
+    }
+    if(mScene)
+    {
+      mScene.Hide();
+    }
+  }
+
   // Add Window to bridge for ATSPI
   if(auto bridge = Integration::Accessibility::Bridge::GetCurrentBridge())
   {
@@ -330,12 +347,11 @@ void Window::OnAdaptorSet(Dali::Adaptor& adaptor)
 
   // If this window is created by pre loader process, window show()'s calling should be delayed.
   // Because detail window property is not decided yet in preloader.
-  // So, show() will be callled on ApplicationController::UpdatePreInitializedWindowInfo().
   // mIsShowOnAdaptorSet is opted in by the creator through DevelWindow::New(); a window that does
   // not request it is shown by whoever created it instead of from here. The default window is
   // shown from Adaptor::NotifySceneCreated(), and a native secondary window by the application.
   const bool showFromHere = !mIsUsePreLoader && mIsShowOnAdaptorSet;
-  DALI_LOG_RELEASE_INFO("Window (%p), WinId (%d), OnAdaptorSet(): mIsUsePreLoader = %d, mIsShowOnAdaptorSet = %d, calls Show() = %d\n", this, mNativeWindowId, mIsUsePreLoader, mIsShowOnAdaptorSet, showFromHere);
+  DALI_LOG_RELEASE_INFO("Window (%p), WinId (%d), OnAdaptorSet(): mIsUsePreLoader = %d, mIsShowOnAdaptorSet = %d, calls Show() = %d, waits for Show() = %d\n", this, mNativeWindowId, mIsUsePreLoader, mIsShowOnAdaptorSet, showFromHere, waitsForShow);
   if(showFromHere)
   {
     // If you call the 'Show' before creating the adaptor, the application cannot know the app resource id.
@@ -753,7 +769,22 @@ void Window::Hide()
 bool Window::IsVisible() const
 {
   DALI_LOG_RELEASE_INFO("Window (%p), WinId (%d), IsVisible(): iconified = %d, visibility = %d\n", this, mNativeWindowId, mIconified, static_cast<int>(mVisibility));
-  return mVisibility != Visibility::HIDDEN && !mIconified;
+  return IsRegardedAsShown() && !mIconified;
+}
+
+bool Window::IsRegardedAsShown() const
+{
+  if(mVisibility != Visibility::UNDECIDED)
+  {
+    return mVisibility == Visibility::VISIBLE;
+  }
+
+  // Nobody has shown or hidden the window yet. It counts as shown only while something other
+  // than its creator is about to show it: the window itself at the end of OnAdaptorSet(), or the
+  // adaptor from NotifySceneCreated() for the default window. Which one applies cannot be told
+  // before the adaptor is set.
+  const bool showOnAdaptorSet = !mIsUsePreLoader && mIsShowOnAdaptorSet;
+  return showOnAdaptorSet || !mAdaptor || mAdaptor->IsDefaultWindow(*this);
 }
 
 unsigned int Window::GetSupportedAuxiliaryHintCount() const
@@ -1013,7 +1044,7 @@ void Window::OnIconifyChanged(bool iconified)
   {
     mIconified = true;
 
-    if(mVisibility != Visibility::HIDDEN)
+    if(IsRegardedAsShown())
     {
       mScene.Hide();
 
@@ -1041,7 +1072,7 @@ void Window::OnIconifyChanged(bool iconified)
   {
     mIconified = false;
 
-    if(mVisibility != Visibility::HIDDEN)
+    if(IsRegardedAsShown())
     {
       mScene.Show();
 

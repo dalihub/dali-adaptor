@@ -20,7 +20,6 @@
 
 // Need to undef the following constants as they are defined in one of the headers in Windows.h but used in DALi (via debug.h)
 #undef TRANSPARENT // Used in constants.h
-#undef CopyMemory  // Used in dali-vector.h
 
 // FUNCTION HEADER
 #include <dali/internal/system/common/system-error-print.h>

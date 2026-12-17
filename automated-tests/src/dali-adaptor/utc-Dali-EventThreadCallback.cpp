@@ -18,6 +18,7 @@
 // CLASS HEADER
 #include <dali-test-suite-utils.h>
 #include <dali/dali.h>
+#include <dali/devel-api/adaptor-framework/event-thread-callback.h>
 #include <dali/extension-api/adaptor-framework/event-thread-callback.h>
 
 using namespace Dali;
@@ -66,6 +67,18 @@ int UtcDaliEventThreadCallbackEmptyCallbackP(void)
 int UtcDaliEventThreadCallbackRawCallbackP(void)
 {
   Extension::EventThreadCallback eventThreadCallback(MakeCallback(&DummyCallback));
+
+  DALI_TEST_CHECK(eventThreadCallback.GetId() != 0u);
+
+  eventThreadCallback.Trigger();
+
+  END_TEST;
+}
+
+int UtcDaliEventThreadCallbackDevelP(void)
+{
+  // The devel-api class is kept for binary compatibility and forwards to the extension-api one.
+  Dali::EventThreadCallback eventThreadCallback(MakeCallback(&DummyCallback));
 
   DALI_TEST_CHECK(eventThreadCallback.GetId() != 0u);
 

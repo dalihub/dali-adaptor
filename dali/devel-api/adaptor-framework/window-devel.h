@@ -51,10 +51,7 @@ typedef Signal<void(Window, const Dali::DevelWindow::PointerConstraintsEvent&)> 
  * When @a isShowOnAdaptorSet is false, the window is created hidden and the caller is responsible
  * for showing it. This is the same behaviour as Dali::Window::New().
  *
- * When @a isShowOnAdaptorSet is true, the window shows itself while the adaptor is being set,
- * unless it was created by the preloader process. A preloaded window is always left hidden here
- * because its properties are not decided yet; it is shown later from
- * Internal::Adaptor::ApplicationController::UpdatePreInitializedWindowInfo().
+ * When @a isShowOnAdaptorSet is true, the window shows itself while the adaptor is being set.
  *
  * @param[in] name The window title
  * @param[in] className The window class name

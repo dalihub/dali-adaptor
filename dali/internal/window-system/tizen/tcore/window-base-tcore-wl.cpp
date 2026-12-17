@@ -1264,7 +1264,17 @@ void WindowBaseTcoreWl::Initialize(PositionSize positionSize, Any surface, bool 
   // get auxiliary hint
   char**       auxHintList      = NULL;
   unsigned int auxHintListCount = 0;
-  if(tizen_core_wl_window_get_supported_aux_hints(mTcoreWindow, &auxHintList, &auxHintListCount) == TIZEN_CORE_WL_ERROR_NONE)
+  const int    auxHintError     = tizen_core_wl_window_get_supported_aux_hints(mTcoreWindow, &auxHintList, &auxHintListCount);
+  auto         freeAuxHintList  = [auxHintListCount](char** list)
+  {
+    for(unsigned int i = 0; i < auxHintListCount; i++)
+    {
+      g_free(list[i]);
+    }
+    free(list);
+  };
+  std::unique_ptr<char*, decltype(freeAuxHintList)> auxHintListGuard(auxHintList, freeAuxHintList);
+  if(auxHintError == TIZEN_CORE_WL_ERROR_NONE)
   {
     if(auxHintList && auxHintListCount > 0)
     {
