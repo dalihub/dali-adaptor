@@ -659,6 +659,10 @@ ELSE()
   )
 ENDIF()
 
+IF( ENABLE_STATIC_THORVG )
+  LINK_PRIVATE_THORVG(${name})
+ENDIF()
+
 SET_TARGET_PROPERTIES( ${name}
   PROPERTIES
   VERSION ${DALI_ADAPTOR_VERSION}
@@ -994,7 +998,11 @@ MESSAGE( STATUS "Enable PreInitialized Adaptor:    ${ENABLE_PREINITIALIZE_ADAPTO
 MESSAGE( STATUS "Enable heic image format:         ${ENABLE_HEIF_LOADER}")
 MESSAGE( STATUS "GlWindow Addon:                   ${GLWINDOW_ADDON_ENABLED}")
 MESSAGE( STATUS "Tizen Platform Config supported   ${TIZEN_PLATFORM_CONFIG_SUPPORTED_LOGMSG}")
-MESSAGE( STATUS "ThorVG version:                   ${THORVG_VERSION}")
+IF( ENABLE_STATIC_THORVG )
+  MESSAGE( STATUS "ThorVG version:                   ${THORVG_VERSION} (static)")
+ELSE()
+  MESSAGE( STATUS "ThorVG version:                   ${THORVG_VERSION}")
+ENDIF()
 MESSAGE( STATUS "Compile CXX flags:                ${CMAKE_CXX_FLAGS}")
 MESSAGE( STATUS "Compile C flags:                  ${CMAKE_C_FLAGS}")
 MESSAGE( STATUS "CMAKE_SYSROOT:                    ${CMAKE_SYSROOT}")
