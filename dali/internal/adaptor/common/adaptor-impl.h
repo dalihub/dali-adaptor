@@ -719,6 +719,14 @@ private:
   bool ProcessCoreEventsFromIdle();
 
   /**
+   * Resumes the adaptor from main loop idle handler, if it is still paused because all the windows
+   * were hidden and a window is visible by now. Installed by OnWindowShown() when a window shows
+   * itself on creation while the adaptor is paused.
+   * @return false, so that it is called only once
+   */
+  bool ResumeOnIdle();
+
+  /**
    * Sets up system information if needs
    */
   void SetupSystemInformation();
@@ -807,6 +815,8 @@ private:                                          // Data
   bool                                 mNotificationOnIdleInstalled;           ///< whether the idle handler is installed to send an notification event
   bool                                 mRequiredIdleRepeat;                    ///< whether we need to repeat installed notification event in idle handler
   bool                                 mRenderingStopped;                      ///< whether rendering new frames is stopped permanently
+  bool                                 mResumeOnIdleInstalled;                 ///< whether the idle handler is installed to resume the adaptor
+  bool                                 mAddingWindow;                          ///< whether a window is being added, so that a window shown now is shown on creation
   TriggerEventFactory::TriggerEventPtr mNotificationTrigger;                   ///< Notification event trigger
   FeedbackPluginProxy*                 mDaliFeedbackPlugin;                    ///< Used to access feedback support
   FeedbackController*                  mFeedbackController;                    ///< Plays feedback effects for Dali-Toolkit UI Controls.
