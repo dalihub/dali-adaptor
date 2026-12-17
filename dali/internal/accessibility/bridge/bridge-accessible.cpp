@@ -19,6 +19,7 @@
 #include <dali/internal/accessibility/bridge/bridge-accessible.h>
 
 // EXTERNAL INCLUDES
+#include <dali/devel-api/actors/actor-devel.h>
 #include <dali/devel-api/events/hit-test-algorithm.h>
 #include <dali/integration-api/debug.h>
 #include <dali/integration-api/string-utils.h>
@@ -34,8 +35,8 @@
 #include <dali/devel-api/atspi-interfaces/text.h>
 #include <dali/devel-api/atspi-interfaces/value.h>
 #include <dali/internal/accessibility/bridge/navigation-sorting.h>
-#include <dali/internal/window-system/common/window-impl.h>
 #include <dali/internal/system/common/locale-context.h>
+#include <dali/internal/window-system/common/window-impl.h>
 
 //comment out 2 lines below to get more logs
 #undef LOG
@@ -62,7 +63,7 @@ void AddLocaleAttribute(std::unordered_map<std::string, std::string>& attributes
   std::string locale;
   if(actor)
   {
-    locale = Dali::Integration::ToStdString(actor.GetEffectiveLanguage());
+    locale = Dali::Integration::ToStdString(Dali::DevelActor::GetEffectiveLanguage(actor));
   }
   if(locale.empty())
   {
@@ -628,9 +629,9 @@ BridgeAccessible::ReadingMaterialType BridgeAccessible::GetReadingMaterial()
   auto        labellingObject = findObjectByRelationType(RelationType::LABELLED_BY);
   std::string labeledByName   = labellingObject ? labellingObject->GetName() : "";
 
-  auto describedByObject = findObjectByRelationType(RelationType::DESCRIBED_BY);
-  auto attributes        = self->GetAttributes();
-  Dali::Window window    = GetWindow(self->GetInternalActor()).GetHandle();
+  auto         describedByObject = findObjectByRelationType(RelationType::DESCRIBED_BY);
+  auto         attributes        = self->GetAttributes();
+  Dali::Window window            = GetWindow(self->GetInternalActor()).GetHandle();
 
   if(mIsScreenReaderSuppressed ||
      (window && !window.IsScreenReaderAutoReadEnabled()))
