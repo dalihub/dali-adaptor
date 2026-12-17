@@ -24,6 +24,10 @@
 // INTERNAL INCLUDES
 #include <dali/internal/app-entity/common/entity-data-host.h>
 
+#ifdef ENABLE_ENTITY_DATA_TIDL
+#include <dali/internal/app-entity/tizen/tidl-stub/view-stub.h>
+#endif // ENABLE_ENTITY_DATA_TIDL
+
 namespace DALI_NAMESPACE
 {
 namespace Internal
@@ -31,7 +35,7 @@ namespace Internal
 namespace Adaptor
 {
 #ifdef ENABLE_ENTITY_DATA_TIDL
-class EntityDataRpcThread;
+using GeneratedEntityDataStub = ::rpc_port::implview::stub::TizenActionView;
 #endif // ENABLE_ENTITY_DATA_TIDL
 
 /**
@@ -66,7 +70,9 @@ public:
   /**
    * @brief Returns true when a live TIDL server stub is listening.
    *
-   * Returns false until asynchronous startup succeeds, and when TIDL is disabled.
+   * Always false when built without actionc (ENABLE_ENTITY_DATA_TIDL undefined) or
+   * when Listen() failed (e.g. rpc-port not registered / insufficient
+   * privileges).
    */
   bool IsListening() const override;
 
@@ -74,12 +80,13 @@ private:
   std::unique_ptr<EntityDataService> mService;
 
 #ifdef ENABLE_ENTITY_DATA_TIDL
-  std::unique_ptr<EntityDataRpcThread> mRpcThread;
+  /// The actionc-generated TIDL server stub, listening for the lifetime of the host.
+  std::unique_ptr<GeneratedEntityDataStub> mStub;
 #endif // ENABLE_ENTITY_DATA_TIDL
 };
 
 } // namespace Adaptor
 } // namespace Internal
-} // namespace DALI_NAMESPACE
+} //namespace DALI_NAMESPACE
 
 #endif // DALI_INTERNAL_APP_ENTITY_TIZEN_ENTITY_DATA_HOST_TIZEN_H

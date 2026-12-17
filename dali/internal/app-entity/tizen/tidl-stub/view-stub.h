@@ -77,7 +77,7 @@ class LocalExecution {
  private:
   std::string port_name_;
   IEvent* listener_;
-  std::atomic<bool> listening_ { false };
+  bool listening_ = false;
   bool loaded_ = false;
   ProxyConnectFunc connect_func_ = nullptr;
   ProxyDisconnectFunc disconnect_func_ = nullptr;
