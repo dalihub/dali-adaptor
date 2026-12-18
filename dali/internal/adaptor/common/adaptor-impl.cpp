@@ -434,7 +434,7 @@ void Adaptor::SetupSystemInformation()
   const std::string locale = systemSettingsImpl.GetLocaleLanguage();
   if(!locale.empty())
   {
-    SetRootLayoutDirection(locale);
+    SetDefaultLayoutDirection(locale);
   }
 }
 
@@ -707,9 +707,6 @@ bool Adaptor::AddWindow(Dali::Integration::SceneHolder childWindow)
 {
   Internal::Adaptor::SceneHolder& windowImpl = Dali::GetImplementation(childWindow);
   windowImpl.SetAdaptor(Get());
-
-  // ChildWindow is set to the layout direction of the default window.
-  windowImpl.GetRootLayer().SetProperty(Dali::Actor::Property::LAYOUT_DIRECTION, mRootLayoutDirection);
 
   // Add the new Window to the container - the order is not important
   {
@@ -1614,7 +1611,7 @@ void Adaptor::UpdateLocale(const std::string& locale)
   fontClient.ClearCacheOnLocaleChanged();
   fontClient.InitDefaultFontDescription();
 
-  SetRootLayoutDirection(locale);
+  SetDefaultLayoutDirection(locale);
   LocaleChangedSignal().Emit(locale);
 
   // After the bindings have been refreshed by LocaleChangedSignal, so that the text set by
@@ -1654,8 +1651,7 @@ Adaptor::Adaptor(Dali::Integration::SceneHolder window, Dali::Adaptor& adaptor, 
   mSocketFactory(),
   mMutex(),
   mThreadMode(threadMode),
-  mEnvironmentOptionsOwned(environmentOptions ? false : true /* If not provided then we own the object */),
-  mRootLayoutDirection(Dali::LayoutDirection::LEFT_TO_RIGHT)
+  mEnvironmentOptionsOwned(environmentOptions ? false : true /* If not provided then we own the object */)
 {
   DALI_ASSERT_ALWAYS(!IsAvailable() && "Cannot create more than one Adaptor per thread");
   mWindows.insert(mWindows.begin(), &Dali::GetImplementation(window));
@@ -1664,14 +1660,10 @@ Adaptor::Adaptor(Dali::Integration::SceneHolder window, Dali::Adaptor& adaptor, 
   gIsEventThread      = true;
 }
 
-void Adaptor::SetRootLayoutDirection(std::string locale)
+void Adaptor::SetDefaultLayoutDirection(std::string locale)
 {
-  mRootLayoutDirection = static_cast<LayoutDirection::Type>(Internal::Adaptor::Locale::GetDirection(std::string(locale)));
-  for(auto& window : mWindows)
-  {
-    Dali::Actor root = window->GetRootLayer();
-    root.SetProperty(Dali::Actor::Property::LAYOUT_DIRECTION, mRootLayoutDirection);
-  }
+  // A root layer that inherits its layout direction uses it; one the application has set keeps its direction.
+  mCore->SetDefaultLayoutDirection(static_cast<LayoutDirection::Type>(Internal::Adaptor::Locale::GetDirection(locale)));
 }
 
 bool Adaptor::AddIdleEnterer(CallbackBase* callback)
