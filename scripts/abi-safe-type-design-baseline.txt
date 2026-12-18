@@ -1,0 +1,34 @@
+# Findings of check-abi-safe-type-design.py in this repository that are accepted.
+#
+# One finding per line: <check> <path> <symbol>  # reason
+#
+# An entry is either a recorded decision, or a type that was already released
+# when the rule was written and therefore keeps its shape. Give the reason.
+# Do not add an entry to make a new type pass: fix the type, or record why the
+# rule does not apply to it.
+#
+# An entry of a check that compares with an earlier commit accepts one change,
+# and is added in the commit that makes the change. It counts only while the
+# commit that is compared with does not have the entry. After that it accepts
+# nothing, and can be removed.
+#
+# The symbol of such an entry is the name in the reported line. A function
+# has its signature as well, as the line has it in brackets and with _ for
+# each space, such as Actor::SetSize_[void_(float,_float)]: an entry accepts
+# one function, not every function of that name.
+#
+# An entry without a reason, or with a reason that still starts with TODO,
+# accepts nothing.
+
+special-members dali/extension-api/adaptor-framework/event-thread-callback.h EventThreadCallback  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/canvas-renderer/canvas-renderer-drawable-group.h DrawableGroup  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/canvas-renderer/canvas-renderer-drawable.h Drawable  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/canvas-renderer/canvas-renderer-gradient.h Gradient  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/canvas-renderer/canvas-renderer-linear-gradient.h LinearGradient  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/canvas-renderer/canvas-renderer-picture.h Picture  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/canvas-renderer/canvas-renderer-radial-gradient.h RadialGradient  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/canvas-renderer/canvas-renderer-shape.h Shape  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/clipboard.h Clipboard  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/mouse-in-out-event.h MouseInOutEvent  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/native-image.h NativeImage  # released before this rule; a released class keeps its special member functions
+special-members dali/public-api/adaptor-framework/window-data.h WindowData  # released before this rule; a released class keeps its special member functions

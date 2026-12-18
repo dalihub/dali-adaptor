@@ -128,6 +128,19 @@ BuildRequires:  python-clang >= 10
 BuildRequires:  clang-devel >= 10
 %endif
 BuildRequires:  giflib-devel
+
+# The public headers are checked against the ABI-safe type design rules while
+# building (see build/tizen/abi-type-design-check.cmake). The check needs
+# clang-query 14 or newer, which the clang package has since Tizen 9, so it is
+# on by default from Tizen 9. To build without the check and without clang:
+#   gbs build ... --define "enable_abi_type_design_check 0"
+%if 0%{?tizen_version_major} >= 9
+%{!?enable_abi_type_design_check:%global enable_abi_type_design_check 1}
+%endif
+%if 0%{?enable_abi_type_design_check}
+BuildRequires:  clang
+%endif
+
 BuildRequires:  pkgconfig(fontconfig)
 BuildRequires:  libjpeg-turbo-devel
 BuildRequires:  pkgconfig(vconf)
@@ -463,6 +476,14 @@ cmake_flags="$cmake_flags -DENABLE_ASAN=ON"
 
 %if 0%{?enable_debug}
 cmake_flags="$cmake_flags -DCMAKE_BUILD_TYPE=Debug"
+%endif
+
+# AUTO, not ON: the check script comes with dali-core, and the dali-core this
+# build finds may be older than the script. The check is skipped then.
+%if 0%{?enable_abi_type_design_check}
+cmake_flags="$cmake_flags -DENABLE_ABI_TYPE_DESIGN_CHECK=AUTO"
+%else
+cmake_flags="$cmake_flags -DENABLE_ABI_TYPE_DESIGN_CHECK=OFF"
 %endif
 
 %if 0%{?enable_logging}
