@@ -19,7 +19,6 @@
 #include <dali/internal/accessibility/bridge/bridge-accessible.h>
 
 // EXTERNAL INCLUDES
-#include <dali/devel-api/actors/actor-devel.h>
 #include <dali/devel-api/events/hit-test-algorithm.h>
 #include <dali/integration-api/debug.h>
 #include <dali/integration-api/string-utils.h>
@@ -63,7 +62,7 @@ void AddLocaleAttribute(std::unordered_map<std::string, std::string>& attributes
   std::string locale;
   if(actor)
   {
-    locale = Dali::Integration::ToStdString(Dali::DevelActor::GetEffectiveLanguage(actor));
+    locale = Dali::Integration::ToStdString(actor.GetEffectiveLanguage());
   }
   if(locale.empty())
   {
