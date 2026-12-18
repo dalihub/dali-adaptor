@@ -64,8 +64,17 @@ public:
   virtual void SetImeOpenedCallback(std::function<void()> callback) = 0;
   virtual void SetImeClosedCallback(std::function<void()> callback) = 0;
 
-  virtual void SetSubtitleNotificationsEnabled(bool enabled) = 0;
   virtual void SetSoftwareAudioDecodingEnabled(bool enabled) = 0;
   virtual void SetMousePointerSupportEnabled(bool enabled) = 0;
+};
+
+/** Optional browser settings, implemented by the object returned from WebEnginePlugin::GetSettings(). */
+class WebEngineBrowserSettings
+{
+public:
+  virtual ~WebEngineBrowserSettings() = default;
+
+  virtual void SetSubtitleNotificationsEnabled(bool enabled) = 0;
+  virtual void SetMediaPlaybackNotificationsEnabled(bool enabled) = 0;
 };
 } // namespace DALI_NAMESPACE
