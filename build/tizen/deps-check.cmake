@@ -185,7 +185,7 @@ IF( USE_TCORE_BACKEND )
   ENDIF()
 ENDIF()
 
-CHECK_MODULE_AND_SET( THORVG thorvg thorvg_support )
+INCLUDE("${CMAKE_CURRENT_LIST_DIR}/thorvg.cmake")
 
 # A GLES-only build neither compiles nor links the Vulkan backend, so the
 # vulkan/glslang/SPIRV-Tools packages must not be required in that configuration.
@@ -216,7 +216,6 @@ CHECK_MODULE_AND_SET( OPENGLES20 glesv2 [] )
 CHECK_MODULE_AND_SET( EGL egl [] )
 
 IF( thorvg_support )
-  SET( THORVG_VERSION ${THORVG_VERSION_STRING} )
   ADD_DEFINITIONS( -DTHORVG_SUPPORT )
   IF( THORVG_VERSION VERSION_LESS "1.0.0" )
     ADD_DEFINITIONS( -DTHORVG_VERSION_0 )

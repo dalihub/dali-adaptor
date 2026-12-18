@@ -1,0 +1,6 @@
+{
+  local:
+    *3tvg*;
+    tvg_*;
+    *TaskSchedulerImpl*;
+};

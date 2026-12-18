@@ -18,6 +18,9 @@
 %{error:Tizen <= 10.0 ships the real DALi 2.x; dali2 aliases must not be built there}
 %endif
 
+# Enable static_thorvg to embed the private ThorVG archive and bundle its license files.
+%bcond_with static_thorvg
+
 # Temporary, for the Tizen Studio rootstrap. Its generator copies only the
 # files that the packages it names list themselves, and reaches a directory
 # link as an empty directory, so while the public rootstrap still names the
@@ -207,6 +210,9 @@ BuildRequires:  pkgconfig(mm-sound)
 BuildRequires:  pkgconfig(feedback)
 
 BuildRequires:  pkgconfig(thorvg)
+%if %{with static_thorvg}
+BuildRequires:  thorvg1-devel >= 1.1.0
+%endif
 
 # HEIF support only from Tizen 10 onwards
 %if 0%{?tizen_version_major} >= 10
@@ -349,6 +355,13 @@ libdali2-feedback-plugin.so as a link to the dali3 plugin.
 ##############################
 %prep
 %setup -q
+%if %{with static_thorvg}
+# The runtime contains ThorVG code, so carry its notices into the adaptor RPM.
+thorvg_license_dir=$(pkg-config --variable=licensedir thorvg-1)
+test -n "$thorvg_license_dir"
+cp "$thorvg_license_dir/LICENSE" LICENSE.ThorVG
+cp "$thorvg_license_dir/NOTICE" NOTICE.ThorVG
+%endif
 
 
 ##############################
@@ -479,6 +492,7 @@ cmake_flags="$cmake_flags -DCOMPONENT_APPLICATION_SUPPORT=YES"
 cmake -DENABLE_PROFILE=TIZEN \
       -DDALI_DATA_RW_DIR="%{dali3_data_dir}" -DDALI_DATA_RO_DIR="%{dali3_data_dir}" \
       -DDALI_LEGACY_ALIASES=%{?with_dali2_aliases:ON}%{!?with_dali2_aliases:OFF} \
+      -DENABLE_STATIC_THORVG=%{?with_static_thorvg:ON}%{!?with_static_thorvg:OFF} \
       $cmake_flags .
 
 make %{?jobs:-j%jobs}
@@ -561,6 +575,10 @@ end
 %license LICENSE.MIT
 %license LICENSE.Unlicense
 %license LICENSE.Zlib
+%if %{with static_thorvg}
+%license LICENSE.ThorVG
+%license NOTICE.ThorVG
+%endif
 %defattr(-,root,root,-)
 %{_libdir}/libdali3-adaptor.so*
 
