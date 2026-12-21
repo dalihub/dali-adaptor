@@ -113,10 +113,11 @@ public:
    */
   enum class ApplicationType
   {
-    WEB_BROWSER = 0,
-    HBB_TV      = 1,
-    WEB_RUNTIME = 2,
-    OTHER       = 3
+    WEB_BROWSER     = 0,
+    HBB_TV          = 1,
+    WEB_RUNTIME     = 2,
+    OTHER           = 3,
+    HBB_TV_UPSTREAM = 4
   };
 
   /**
