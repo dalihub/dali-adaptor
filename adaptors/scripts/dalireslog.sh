@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 PATH=/bin:/usr/bin:/sbin:/usr/sbin
 # Log resource analyser tool for Dali
 # Monitors resource usage of last run Dali app
@@ -19,6 +19,7 @@ DLOGTEMPFILE=/tmp/dalidlog.txt
 DLOGUTIL=/usr/bin/dlogutil
 USING_DLOG=
 INPUTFILE=""
+US="$(printf '\037')"
 
 
 
@@ -36,14 +37,15 @@ COLOR_CPUGPU=1
 COLOR_GPU=2
 COLOR_DISC=6
 
-declare -a COLORS=( $COLOR_CPU $COLOR_CPUGPU $COLOR_GPU $COLOR_DISC )
+COLOR_0=$COLOR_CPU
+COLOR_1=$COLOR_CPUGPU
+COLOR_2=$COLOR_GPU
+COLOR_3=$COLOR_DISC
 
-declare -a FILENAMES_G=( )
-declare -a BITMAPS_G=( )
-declare -a TEXTURES_G=( )
-declare -a STATES_G=( )
-declare -a SIZES_G=( )
-declare -a SIZE_DETAILS_G=( )
+RECORD_COUNT=0
+
+set_arr() { eval "$1_$2=\$3"; }
+get_arr() { eval "$3=\${$1_$2}"; }
 
 ATLASMEM=0
 ATLAS_NO=0
@@ -59,44 +61,44 @@ BITMAP_ID_ATLAS=0
 BITMAP_ID_FB_TEXTURE="-"
 
 ###################################string formatting, command line and error handling
-function error
+error()
 {
   echo "Error: $1"
   cleanup
   exit 1
 }
 
-function usage
+usage()
 {
     echo "usage: ./dalireslog.sh [FILE]"
     echo "if FILE isn't specified script will try to use dlogutil"
 }
 
-function getTermSize
+getTermSize()
 {
     TERM_W=$(tput cols)
     TERM_H=$(tput lines)
 
-    let MAXFILENO=$(($TERM_H-$SEPARATOR_H-2)) #leave space for keyboard shortcuts and separator itself
-    let MAXP=${#FILENAMES_G[@]}/$MAXFILENO
+    MAXFILENO=$((TERM_H - SEPARATOR_H - 2)) #leave space for keyboard shortcuts and separator itself
+    MAXP=$((RECORD_COUNT / MAXFILENO))
 
     # don't show empty page if list just fits on screen
     local rmd=0
-    let rmd=${#FILENAMES_G[@]}%$MAXFILENO
-    if [ $rmd -eq 0 ]
+    rmd=$((RECORD_COUNT % MAXFILENO))
+    if [ "$rmd" -eq 0 ]
     then
-        let MAXP-=1;
+        MAXP=$((MAXP - 1))
     fi
 }
 
 # print string, notifying user if it doesn't fit in one line. takes one parameter
-function printString
+printString()
 {
-    echo -n ${1:0:$TERM_W}
-    if [[ $TERM_W -lt ${#1} ]]
+    awk -v s="$1" -v w="$TERM_W" 'BEGIN { printf "%s", substr(s, 1, w) }'
+    if [ "$TERM_W" -lt "${#1}" ]
     then
         tput cub 1;
-        tput setab 1; tput smso; echo -n '>'; tput el; tput rmso
+        tput setab 1; tput smso; printf '%s' '>'; tput el; tput rmso
         return 1
     else
         tput el
@@ -105,7 +107,7 @@ function printString
 }
 
 # print string, clear until end of line, print newline. takes one parameter
-function printLine
+printLine()
 {
     printString "$1"
     local RET=$?
@@ -113,12 +115,12 @@ function printLine
     return $RET
 }
 
-function parseCmdLine
+parseCmdLine()
 {
-    if [[ $# -lt 1 ]]
+    if [ $# -lt 1 ]
     then
         # try using dlogutil
-        if [[ ! -e "$DLOGUTIL" ]]
+        if [ ! -e "$DLOGUTIL" ]
         then
             echo "dlogutil not installed"
             usage
@@ -129,14 +131,14 @@ function parseCmdLine
         USING_DLOG=true
     else
         # check if help is requested
-        if [[ $1 == '-h' || $1 == '--help' ]]
+        if [ "$1" = '-h' ] || [ "$1" = '--help' ]
         then
             usage
             exit 0
         # try reading from file
         else
-            INPUTFILE=$1
-            if [[ ! -e "$INPUTFILE" ]]
+            INPUTFILE="$1"
+            if [ ! -e "$INPUTFILE" ]
             then
                 echo cannot read file "$INPUTFILE"
                 usage
@@ -147,7 +149,7 @@ function parseCmdLine
 }
 
 # print filename or basename or "..." depending on terminal size, takes one parameter
-function printPath
+printPath()
 {
     if [ -z "$1" ]
     then
@@ -156,12 +158,12 @@ function printPath
     fi
 
     FILENAME="$1"
-    FBASENAME=$(basename $FILENAME)
-    if [[ ${#FILENAME} -lt $TERM_W ]]
+    FBASENAME=$(basename "$FILENAME")
+    if [ "${#FILENAME}" -lt "$TERM_W" ]
     then
         printLine "$FILENAME"
     else
-        if [[ ${#FBASENAME} -lt $TERM_W ]]
+        if [ "${#FBASENAME}" -lt "$TERM_W" ]
         then
             printLine "$FBASENAME"
         else
@@ -171,161 +173,192 @@ function printPath
 }
 
 ###################################memory query functions
-function getGpuMemUsage
+getGpuMemUsage()
 {
   GPUMEM=0
-  local i=0
-  for state in ${STATES_G[@]}
+  local i=0 state="" sz=0
+  while [ "$i" -lt "$RECORD_COUNT" ]
   do
-    if [[ $state == 1 || $state == 2 ]]
+    get_arr STATES_G "$i" state
+    if [ "$state" = 1 ] || [ "$state" = 2 ]
     then
-      let GPUMEM+=${SIZES_G[$i]}
+      get_arr SIZES_G "$i" sz
+      GPUMEM=$((GPUMEM + sz))
     fi
-    let i+=1
+    i=$((i + 1))
   done
-  return $GPUMEM
+  return 0
 }
 
-function getCpuMemUsage
+getCpuMemUsage()
 {
   CPUMEM=0
-  local i=0
-  for state in ${STATES_G[@]}
+  local i=0 state="" sz=0
+  while [ "$i" -lt "$RECORD_COUNT" ]
   do
-    if [[ $state == 0 || $state == 1 ]]
+    get_arr STATES_G "$i" state
+    if [ "$state" = 0 ] || [ "$state" = 1 ]
     then
-      let CPUMEM+=${SIZES_G[$i]}
+      get_arr SIZES_G "$i" sz
+      CPUMEM=$((CPUMEM + sz))
     fi
-    let i+=1
+    i=$((i + 1))
   done
-  return $CPUMEM
+  return 0
 }
 
-function getAtlasNumber
+getAtlasNumber()
 {
   ATLAS_NO=0
-  local i=0
-  for bitmap in ${BITMAPS_G[@]}
+  local i=0 bitmap="" state=""
+  while [ "$i" -lt "$RECORD_COUNT" ]
   do
-    if [[ $bitmap == 0 && ${STATES_G[$i]} == 2 ]]
+    get_arr BITMAPS_G "$i" bitmap
+    get_arr STATES_G "$i" state
+    if [ "$bitmap" = 0 ] && [ "$state" = 2 ]
     then
-      let ATLAS_NO+=1
+      ATLAS_NO=$((ATLAS_NO + 1))
     fi
-    let i+=1
+    i=$((i + 1))
   done
-  return $ATLAS_NO
+  return 0
 }
 
-function getAtlasMemUsage
+getAtlasMemUsage()
 {
   ATLASMEM=0
-  local i=0
-  for bitmap in ${BITMAPS_G[@]}
+  local i=0 bitmap="" state="" sz=0
+  while [ "$i" -lt "$RECORD_COUNT" ]
   do
-    if [[ $bitmap == 0 && ${STATES_G[$i]} == 2 ]]
+    get_arr BITMAPS_G "$i" bitmap
+    get_arr STATES_G "$i" state
+    if [ "$bitmap" = 0 ] && [ "$state" = 2 ]
     then
-      let ATLASMEM+=${SIZES_G[$i]}
+      get_arr SIZES_G "$i" sz
+      ATLASMEM=$((ATLASMEM + sz))
     fi
-    let i+=1
+    i=$((i + 1))
   done
-  return $ATLASMEM
+  return 0
 }
 
 ##################################global arrays manipulation
 #adds record to resource list
 #params: filename, bitmap, texture, state, size, size detail
-function addRecord
+addRecord()
 {
   if [ $# -ne 6 ]
   then
     error "addRecord - number of arguments is $#"
   fi
-  FILENAMES_G+=("$1")
-  BITMAPS_G+=("$2")
-  TEXTURES_G+=("$3")
-  STATES_G+=("$4")
-  SIZES_G+=("$5")
-  SIZE_DETAILS_G+=("$6")
+  set_arr FILENAMES_G "$RECORD_COUNT" "$1"
+  set_arr BITMAPS_G "$RECORD_COUNT" "$2"
+  set_arr TEXTURES_G "$RECORD_COUNT" "$3"
+  set_arr STATES_G "$RECORD_COUNT" "$4"
+  set_arr SIZES_G "$RECORD_COUNT" "$5"
+  set_arr SIZE_DETAILS_G "$RECORD_COUNT" "$6"
+  RECORD_COUNT=$((RECORD_COUNT + 1))
 }
 
 #adds image resource to list
 #params: filename, bitmap, size, size detail
-function fileLoaded
+fileLoaded()
 {
   if [ $# -ne 4 ]
   then
     error "fileLoaded"
   fi
-  FILENAMES_G+=("$1")
-  BITMAPS_G+=("$2")
-  SIZES_G+=("$3")
-  SIZE_DETAILS_G+=("$4")
-  TEXTURES_G+=(0)
-  STATES_G+=(0)
+  set_arr FILENAMES_G "$RECORD_COUNT" "$1"
+  set_arr BITMAPS_G "$RECORD_COUNT" "$2"
+  set_arr SIZES_G "$RECORD_COUNT" "$3"
+  set_arr SIZE_DETAILS_G "$RECORD_COUNT" "$4"
+  set_arr TEXTURES_G "$RECORD_COUNT" "0"
+  set_arr STATES_G "$RECORD_COUNT" "0"
+  RECORD_COUNT=$((RECORD_COUNT + 1))
 }
 
 #params: texture, size, size detail
-function atlasUploaded
+atlasUploaded()
 {
-  FILENAMES_G+=("-")
-  BITMAPS_G+=("$BITMAP_ID_ATLAS")
-  TEXTURES_G+=("$1")
-  STATES_G+=(2)
-  SIZES_G+=("$2")
-  SIZE_DETAILS_G+=("$3")
+  set_arr FILENAMES_G "$RECORD_COUNT" "-"
+  set_arr BITMAPS_G "$RECORD_COUNT" "$BITMAP_ID_ATLAS"
+  set_arr TEXTURES_G "$RECORD_COUNT" "$1"
+  set_arr STATES_G "$RECORD_COUNT" "2"
+  set_arr SIZES_G "$RECORD_COUNT" "$2"
+  set_arr SIZE_DETAILS_G "$RECORD_COUNT" "$3"
+  RECORD_COUNT=$((RECORD_COUNT + 1))
 }
 
 #params: size, size detail
-function frameBufUploaded
+frameBufUploaded()
 {
-  FILENAMES_G+=("$1")
-  BITMAPS_G+=("$BITMAP_ID_FB_TEXTURE")
-  TEXTURES_G+=("$2")
-  STATES_G+=(2)
-  SIZES_G+=("$3")
-  SIZE_DETAILS_G+=("$4")
+  set_arr FILENAMES_G "$RECORD_COUNT" "$1"
+  set_arr BITMAPS_G "$RECORD_COUNT" "$BITMAP_ID_FB_TEXTURE"
+  set_arr TEXTURES_G "$RECORD_COUNT" "$2"
+  set_arr STATES_G "$RECORD_COUNT" "2"
+  set_arr SIZES_G "$RECORD_COUNT" "$3"
+  set_arr SIZE_DETAILS_G "$RECORD_COUNT" "$4"
+  RECORD_COUNT=$((RECORD_COUNT + 1))
 }
 
 
 ##################################log parsing functions
-function checkLoaded
+checkLoaded()
 {
-  if [[ "$1" =~ .*DALI.*[LOAD].*file\ (.*)\ to\ Bitmap\ (.*)\ -\ size\ ([[:digit:]]*)\ bytes\ (.*) ]]
+  local parsed="" tag="" FILENAME="" BITMAP="" SIZE="" SIZE_DETAILS=""
+  parsed=$(printf '%s\n' "$1" | awk '
+    {
+      s = $0
+      if (s ~ /DALI.*\[LOAD\].*file .* to Bitmap .* - size [0-9]* bytes /) {
+        sub(/^.*DALI.*\[LOAD\].*file /, "", s)
+        p1 = index(s, " to Bitmap ")
+        fn = substr(s, 1, p1 - 1)
+        s = substr(s, p1 + 11)
+        p2 = index(s, " - size ")
+        bm = substr(s, 1, p2 - 1)
+        s = substr(s, p2 + 8)
+        p3 = index(s, " bytes ")
+        sz = substr(s, 1, p3 - 1)
+        dt = substr(s, p3 + 7)
+        printf "OK\037%s\037%s\037%s\037%s\n", fn, bm, sz, dt
+      }
+    }
+  ')
+  IFS="$US" read -r tag FILENAME BITMAP SIZE SIZE_DETAILS <<__EOF__
+$parsed
+__EOF__
+  if [ "$tag" = "OK" ]
   then
-    local FILENAME="${BASH_REMATCH[1]}"
-    local BITMAP="${BASH_REMATCH[2]}"
-    local SIZE="${BASH_REMATCH[3]}"
-    local SIZE_DETAILS="${BASH_REMATCH[4]}"
-
     local found=0
 
     #check if file was loaded before with same size
-    local i=0
-    if [ ${#FILENAMES_G[@]} -ne 0 ]
-    then
-
-    for filenameIter in ${FILENAMES_G[@]}
+    local i=0 filenameIter="" szIter="" dtIter="" stIter=""
+    while [ "$i" -lt "$RECORD_COUNT" ]
     do
-      if [[ "$filenameIter" == "$FILENAME" ]]
+      get_arr FILENAMES_G "$i" filenameIter
+      if [ "$filenameIter" = "$FILENAME" ]
       then
-        if [[ ${SIZES_G[$i]} == "$SIZE" && ${SIZE_DETAILS_G[$i]} == "$SIZE_DETAILS" ]]
+        get_arr SIZES_G "$i" szIter
+        get_arr SIZE_DETAILS_G "$i" dtIter
+        if [ "$szIter" = "$SIZE" ] && [ "$dtIter" = "$SIZE_DETAILS" ]
         then
           found=1
-          case ${STATES_G[$i]} in
+          get_arr STATES_G "$i" stIter
+          case "$stIter" in
             0) #CPU
-              BITMAPS_G[$i]="$BITMAP"
+              set_arr BITMAPS_G "$i" "$BITMAP"
               ;;
             1) #CPUGPU
-              BITMAPS_G[$i]="$BITMAP"
+              set_arr BITMAPS_G "$i" "$BITMAP"
               ;;
             2) #GPU
-              STATES_G[$i]=1 #GPU->CPUGPU  loaded into memory again
-              BITMAPS_G[$i]="$BITMAP"
+              set_arr STATES_G "$i" "1" #GPU->CPUGPU  loaded into memory again
+              set_arr BITMAPS_G "$i" "$BITMAP"
               ;;
             3) #DISC
               #previously discarded, load again
-              STATES_G[$i]=0
-              BITMAPS_G[$i]="$BITMAP"
+              set_arr STATES_G "$i" "0"
+              set_arr BITMAPS_G "$i" "$BITMAP"
               ;;
             *)
               error "checkLoaded - unknown state"
@@ -336,11 +369,10 @@ function checkLoaded
           :
         fi
       fi
-      let i+=1
+      i=$((i + 1))
     done
-    fi
 
-    if [ $found -ne 1 ]
+    if [ "$found" -ne 1 ]
     then
       fileLoaded "$FILENAME" "$BITMAP" "$SIZE" "$SIZE_DETAILS"
     fi
@@ -351,67 +383,106 @@ function checkLoaded
   fi
 }
 
-function checkUploaded
+checkUploaded()
 {
-  if [[ "$1" =~ .*DALI.*[UPLOAD].*Bitmap\ (.*)\ to\ Texture\ (.*)\ -\ size\ ([[:digit:]]*)\ bytes\ (.*) ]]
+  local parsed="" tag="" f1="" f2="" f3="" f4=""
+  parsed=$(printf '%s\n' "$1" | awk '
+    {
+      s = $0
+      if (s ~ /DALI.*\[UPLOAD\].*Bitmap .* to Texture .* - size [0-9]* bytes /) {
+        sub(/^.*DALI.*\[UPLOAD\].*Bitmap /, "", s)
+        p1 = index(s, " to Texture ")
+        bm = substr(s, 1, p1 - 1)
+        s = substr(s, p1 + 12)
+        p2 = index(s, " - size ")
+        tx = substr(s, 1, p2 - 1)
+        s = substr(s, p2 + 8)
+        p3 = index(s, " bytes ")
+        sz = substr(s, 1, p3 - 1)
+        dt = substr(s, p3 + 7)
+        printf "BITMAP\037%s\037%s\037%s\037%s\n", bm, tx, sz, dt
+      } else if (s ~ /DALI.*\[UPLOAD\].*FrameBufferTexture .* GL Texture .* - size [0-9]* bytes /) {
+        sub(/^.*DALI.*\[UPLOAD\].*FrameBufferTexture /, "", s)
+        p1 = index(s, " GL Texture ")
+        fb = substr(s, 1, p1 - 1)
+        s = substr(s, p1 + 12)
+        p2 = index(s, " - size ")
+        tx = substr(s, 1, p2 - 1)
+        s = substr(s, p2 + 8)
+        p3 = index(s, " bytes ")
+        sz = substr(s, 1, p3 - 1)
+        dt = substr(s, p3 + 7)
+        printf "FB\037%s\037%s\037%s\037%s\n", fb, tx, sz, dt
+      }
+    }
+  ')
+  IFS="$US" read -r tag f1 f2 f3 f4 <<__EOF__
+$parsed
+__EOF__
+
+  if [ "$tag" = "BITMAP" ]
   then
-    local BITMAP="${BASH_REMATCH[1]}"
-    local TEXTURE="${BASH_REMATCH[2]}"
-    local SIZE="${BASH_REMATCH[3]}"
-    local SIZE_DETAILS="${BASH_REMATCH[4]}"
+    local BITMAP="$f1"
+    local TEXTURE="$f2"
+    local SIZE="$f3"
+    local SIZE_DETAILS="$f4"
 
     local i=0
     local lastIdx=-1
+    local bitmap=""
 
-    if [[ "$BITMAP" =~ \(nil\) ]]
-    then
-      atlasUploaded $TEXTURE $SIZE "$SIZE_DETAILS"
-      return 0
-    else
-      #not a texture atlas
-      if [ ${#BITMAPS_G[@]} -ne $BITMAP_ID_ATLAS ]
-      then
-        for bitmap in ${BITMAPS_G[@]}
-        do
-          if [ $bitmap == $BITMAP ]
-          then
-            lastIdx=$i
-          fi
-        let i+=1
-        done
-      fi
-    fi
+    case "$BITMAP" in
+      *"(nil)"*)
+        atlasUploaded "$TEXTURE" "$SIZE" "$SIZE_DETAILS"
+        return 0
+        ;;
+      *)
+        #not a texture atlas
+        if [ "$RECORD_COUNT" -ne "$BITMAP_ID_ATLAS" ]
+        then
+          while [ "$i" -lt "$RECORD_COUNT" ]
+          do
+            get_arr BITMAPS_G "$i" bitmap
+            if [ "$bitmap" = "$BITMAP" ]
+            then
+              lastIdx=$i
+            fi
+            i=$((i + 1))
+          done
+        fi
+        ;;
+    esac
 
-    if [ $lastIdx != -1 ]
+    if [ "$lastIdx" != -1 ]
     then
       #Bitmap found
-      if [[ ${TEXTURES_G[$lastIdx]} == 0 && ${STATES_G[$lastIdx]} == 0 ]]
+      local txLast="" stLast="" fnLast=""
+      get_arr TEXTURES_G "$lastIdx" txLast
+      get_arr STATES_G "$lastIdx" stLast
+      get_arr FILENAMES_G "$lastIdx" fnLast
+      if [ "$txLast" = 0 ] && [ "$stLast" = 0 ]
       then
         #File loaded in memory -> upload to GPU
-        TEXTURES_G[$lastIdx]="$TEXTURE"
-        STATES_G[$lastIdx]=1
-      elif [[ ${FILENAMES_G[$lastIdx]} == "-" && ${STATES_G[$lastIdx]} == 1 ]]
+        set_arr TEXTURES_G "$lastIdx" "$TEXTURE"
+        set_arr STATES_G "$lastIdx" "1"
+      elif [ "$fnLast" = "-" ] && [ "$stLast" = 1 ]
       then
         #BufferImage already in memory and GPU mem. -> updated
-        SIZES_G[$lastIdx]=$SIZE
-        SIZE_DETAILS_G[$lastIdx]="$SIZE_DETAILS"
+        set_arr SIZES_G "$lastIdx" "$SIZE"
+        set_arr SIZE_DETAILS_G "$lastIdx" "$SIZE_DETAILS"
       else
         #bitmap uploaded to new texture
-        addRecord ${FILENAMES_G[$lastIdx]} $BITMAP $TEXTURE 1 $SIZE "$SIZE_DETAILS"
+        addRecord "$fnLast" "$BITMAP" "$TEXTURE" 1 "$SIZE" "$SIZE_DETAILS"
       fi
     else
       #bitmapImage - not loaded from file
       #newly added
-      addRecord "-" $BITMAP $TEXTURE 1 $SIZE "$SIZE_DETAILS"
+      addRecord "-" "$BITMAP" "$TEXTURE" 1 "$SIZE" "$SIZE_DETAILS"
     fi
     return 0
-  elif [[ "$1" =~ .*DALI.*[UPLOAD].*FrameBufferTexture\ (.*)\ GL\ Texture\ (.*)\ -\ size\ ([[:digit:]]*)\ bytes\ (.*) ]]
+  elif [ "$tag" = "FB" ]
   then
-    local FBTEXTURE="${BASH_REMATCH[1]}"
-    local TEXTURE="${BASH_REMATCH[2]}"
-    local SIZE="${BASH_REMATCH[3]}"
-    local SIZE_DETAILS="${BASH_REMATCH[4]}"
-    frameBufUploaded "$FBTEXTURE" "$TEXTURE" "$SIZE" "$SIZE_DETAILS"
+    frameBufUploaded "$f1" "$f2" "$f3" "$f4"
     return 0
   else
     echo "$1"
@@ -419,23 +490,39 @@ function checkUploaded
   fi
 }
 
-function checkDeletedBuf
+checkDeletedBuf()
 {
-  if [[ "$1" =~ .*DALI.*[DELBUF].*Bitmap\ (.*)\ -\ .*size\ (.*) ]]
-  then
-    local BITMAP=${BASH_REMATCH[1]}
-    local i=0
+  local parsed="" tag="" BITMAP=""
+  parsed=$(printf '%s\n' "$1" | awk '
+    {
+      s = $0
+      if (s ~ /DALI.*\[DELBUF\].*Bitmap .* - .*size /) {
+        sub(/^.*DALI.*\[DELBUF\].*Bitmap /, "", s)
+        sub(/ - .*size .*$/, "", s)
+        printf "OK\037%s\n", s
+      }
+    }
+  ')
+  IFS="$US" read -r tag BITMAP <<__EOF__
+$parsed
+__EOF__
 
-    for bitmap in ${BITMAPS_G[@]}
+  if [ "$tag" = "OK" ]
+  then
+    local i=0 bitmap="" st=""
+
+    while [ "$i" -lt "$RECORD_COUNT" ]
     do
-      if [ $bitmap == "$BITMAP" ]
+      get_arr BITMAPS_G "$i" bitmap
+      if [ "$bitmap" = "$BITMAP" ]
       then
-        case ${STATES_G[$i]} in
+        get_arr STATES_G "$i" st
+        case "$st" in
         0)
-            STATES_G[$i]=3 #CPU->DISC
+            set_arr STATES_G "$i" "3" #CPU->DISC
             ;;
         1)
-            STATES_G[$i]=2 #CPUGPU->GPU
+            set_arr STATES_G "$i" "2" #CPUGPU->GPU
             ;;
         2)
             #GPU->?
@@ -450,7 +537,7 @@ function checkDeletedBuf
             ;;
         esac
       fi
-    let i+=1
+      i=$((i + 1))
     done
 
     return 0
@@ -460,36 +547,54 @@ function checkDeletedBuf
   fi
 }
 
-function checkDeletedTexture
+checkDeletedTexture()
 {
-  if [[ "$1" =~ .*DALI.*[DELTEXTURE].*Texture\ (.*)\ -\ size\ (.*) ]]
+  local parsed="" tag="" TEXTURE=""
+  parsed=$(printf '%s\n' "$1" | awk '
+    {
+      s = $0
+      if (s ~ /DALI.*\[DELTEXTURE\].*Texture .* - size /) {
+        sub(/^.*DALI.*\[DELTEXTURE\].*Texture /, "", s)
+        p1 = index(s, " - size ")
+        tx = substr(s, 1, p1 - 1)
+        printf "OK\037%s\n", tx
+      }
+    }
+  ')
+  IFS="$US" read -r tag TEXTURE <<__EOF__
+$parsed
+__EOF__
+
+  if [ "$tag" = "OK" ]
   then
-    local TEXTURE="${BASH_REMATCH[1]}"
     local i=0
     local lastIdx=-1
+    local texture="" st=""
 
-    for texture in ${TEXTURES_G[@]}
+    while [ "$i" -lt "$RECORD_COUNT" ]
     do
-      if [ $texture == $TEXTURE ]
+      get_arr TEXTURES_G "$i" texture
+      if [ "$texture" = "$TEXTURE" ]
       then
         lastIdx=$i
       fi
-    let i+=1
+      i=$((i + 1))
     done
 
-    if [ $lastIdx != -1 ]
+    if [ "$lastIdx" != -1 ]
     then
-      case ${STATES_G[$lastIdx]} in
+      get_arr STATES_G "$lastIdx" st
+      case "$st" in
       0)
           #CPU->?
           echo "$1"
           error "checkDeletedTexture - state CPU"
           ;;
       1)
-          STATES_G[$lastIdx]=0 #CPUGPU->CPU
+          set_arr STATES_G "$lastIdx" "0" #CPUGPU->CPU
           ;;
       2)
-          STATES_G[$lastIdx]=3 #GPU->DISC
+          set_arr STATES_G "$lastIdx" "3" #GPU->DISC
           ;;
       3)
           #DISC->?
@@ -511,11 +616,21 @@ function checkDeletedTexture
   fi
 }
 
-function processLine
+processLine()
 {
-  if [[ "$1" =~ .*DALI.*\ \[(.*)\].* ]]
+  local RESCMD=""
+  RESCMD=$(printf '%s\n' "$1" | awk '
+    {
+      s = $0
+      if (s ~ /DALI.* \[[^]]*\]/) {
+        sub(/^.*DALI.* \[/, "", s)
+        p1 = index(s, "]")
+        if (p1 > 0) print substr(s, 1, p1 - 1)
+      }
+    }
+  ')
+  if [ -n "$RESCMD" ]
   then
-    RESCMD=${BASH_REMATCH[1]}
     case "$RESCMD" in
     LOAD)
         checkLoaded "$1"
@@ -542,7 +657,7 @@ function processLine
   return 0
 }
 
-function parseFile
+parseFile()
 {
   if [ -z "$1" ]
   then
@@ -551,35 +666,43 @@ function parseFile
   fi
 
   #return if file does not contain dali resource log
-  if ! grep -q -m 1 -E "DALI.*\[INIT\]" $1
+  if ! grep -q -m 1 -E "DALI.*\[INIT\]" "$1"
   then
     return 1
   fi
 
   #find last resource log session
-  local LOGBUFFER=$(sed -n 'H; /DALI.*\[INIT\]/h; ${g;p;}' $1)
+  local LOGBUFFER="" line=""
+  LOGBUFFER=$(sed -n 'H; /DALI.*\[INIT\]/h; ${g;p;}' "$1")
 
-  while read -r line
-  do
-    #show PID of last process
-    PID_G=$(echo "$line" | sed 's/[^0-9]*\([0-9]*\).*/\1/')
-    if [ ! -z "$PID_G" ]
-    then
-      break
-    fi
-  done <<< "$LOGBUFFER"
+  if [ -n "$LOGBUFFER" ]
+  then
+    while read -r line
+    do
+      #show PID of last process
+      PID_G=$(echo "$line" | sed 's/[^0-9]*\([0-9]*\).*/\1/')
+      if [ ! -z "$PID_G" ]
+      then
+        break
+      fi
+    done <<__EOF__
+$LOGBUFFER
+__EOF__
 
-  while read -r line
-  do
-    if ! processLine "$line" #stop parsing at the end of last session
-    then
-      break
-    fi
-  done <<< "$LOGBUFFER"
+    while read -r line
+    do
+      if ! processLine "$line" #stop parsing at the end of last session
+      then
+        break
+      fi
+    done <<__EOF__
+$LOGBUFFER
+__EOF__
+  fi
 }
 
 ##################################draw and main functions
-function redraw
+redraw()
 {
   tput cup 0 0 #move cursor to top left
 
@@ -594,86 +717,100 @@ function redraw
 
   # separator bar (colored bar with (actual/number of files) count)
   tput cup $SEPARATOR_H 0
-  local PAGEIND="$(expr $CURPAGE + 1)/$(expr $MAXP + 1)"
+  local PAGEIND="$((CURPAGE + 1))/$((MAXP + 1))"
   local FILL_W=0
-  let FILL_W=$TERM_W-${#PAGEIND}
-  tput setab 4; printf $PAGEIND%"$FILL_W"s; printf '\n'; tput sgr0
+  FILL_W=$((TERM_W - ${#PAGEIND}))
+  tput setab 4; printf '%s%*s\n' "$PAGEIND" "$FILL_W" ""; tput sgr0
 
   # print filenames
   local count=0
   local index=0
-  let index=$CURPAGE*$MAXFILENO
+  index=$((CURPAGE * MAXFILENO))
 
-  filecount=${#FILENAMES_G[@]}
+  filecount=$RECORD_COUNT
 
   tput setaf 252
 
-  while [[ $count -lt $MAXFILENO ]]
+  local stIdx="" color_val="" fnIdx="" szIdx="" dtIdx=""
+  while [ "$count" -lt "$MAXFILENO" ]
   do
-    if [[ $index -lt $filecount ]]
+    if [ "$index" -lt "$filecount" ]
     then
-      tput setab ${COLORS[${STATES_G[$index]}]}
-#     printPath "${FILENAMES_G[$count]}"
-      printLine "${FILENAMES_G[$index]} ${SIZES_G[$index]} ${SIZE_DETAILS_G[$index]}"
+      get_arr STATES_G "$index" stIdx
+      eval "color_val=\${COLOR_${stIdx}}"
+      tput setab "$color_val"
+      get_arr FILENAMES_G "$index" fnIdx
+      get_arr SIZES_G "$index" szIdx
+      get_arr SIZE_DETAILS_G "$index" dtIdx
+      printLine "$fnIdx $szIdx $dtIdx"
     else
       tput sgr0
       printLine "" #clear remaining lines to fill screen
     fi
-    let count+=1
-    let index+=1
+    count=$((count + 1))
+    index=$((index + 1))
   done
 
   # print keyboard shortcuts
   tput setab 4; tput bold
-  IFS= printString "  |  n: next page  |  p: previous page  |  ^C: exit  |  Resource state: "
+  printString "  |  n: next page  |  p: previous page  |  ^C: exit  |  Resource state: "
   # print color codes
-  if [[ $TERM_W -gt 100 ]]
+  if [ "$TERM_W" -gt 100 ]
   then
-    tput setab ${COLORS[0]}
-    echo -n " CPU "
-    tput setab ${COLORS[1]}
-    echo -n " CPUGPU "
-    tput setab ${COLORS[2]}
-    echo -n " GPU "
-    tput setab ${COLORS[3]}
-    echo -n " DISCARDED "
+    tput setab "$COLOR_0"
+    printf '%s' " CPU "
+    tput setab "$COLOR_1"
+    printf '%s' " CPUGPU "
+    tput setab "$COLOR_2"
+    printf '%s' " GPU "
+    tput setab "$COLOR_3"
+    printf '%s' " DISCARDED "
   fi
 
   tput sgr0
 }
 
-function readInput
+readInput()
 {
-    local key
-    read -n1 -t 0.3 key
+    local key=""
+    if [ -t 0 ]
+    then
+        local old_tty=""
+        old_tty=$(stty -g 2>/dev/null || true)
+        if [ -n "$old_tty" ]
+        then
+            stty -icanon -echo min 0 time 3 2>/dev/null || true
+            key=$(dd bs=1 count=1 2>/dev/null || true)
+            stty "$old_tty" 2>/dev/null || true
+        else
+            sleep 0.3
+        fi
+    else
+        sleep 0.3
+    fi
 
     case "$key" in
         'p')
-            if [[ $CURPAGE -ne 0 ]]
+            if [ "$CURPAGE" -ne 0 ]
             then
-              let CURPAGE-=1
+              CURPAGE=$((CURPAGE - 1))
             fi
             ;;
         'n')
-            if [[ $CURPAGE -lt $MAXP ]]
+            if [ "$CURPAGE" -lt "$MAXP" ]
             then
-              let CURPAGE+=1
+              CURPAGE=$((CURPAGE + 1))
             fi
             ;;
     esac
 }
 
-function initVars
+initVars()
 {
-  FILENAMES_G=( )
-  BITMAPS_G=( )
-  TEXTURES_G=( )
-  SIZES_G=( )
-  SIZE_DETAILS_G=( )
-  STATES_G=( )
+  RECORD_COUNT=0
 }
 
-function cleanup
+cleanup()
 {
   tput cup 9999 0 #go to bottom of screen
   tput cnorm #show cursor
@@ -684,7 +821,7 @@ function cleanup
   fi
 }
 
-function update
+update()
 {
   initVars
   if [ -n "$USING_DLOG" ]
@@ -703,7 +840,7 @@ function update
 
   parseFile "$INPUTFILE"
 
-  if [[ $? -gt 0 || ${#STATES_G[@]} -lt 1 ]]
+  if [ $? -gt 0 ] || [ "$RECORD_COUNT" -lt 1 ]
   then
     return 1
   fi
@@ -718,9 +855,9 @@ function update
   redraw
 }
 
-function main
+main()
 {
-  parseCmdLine $@
+  parseCmdLine "$@"
 
   if [ -z "$INPUTFILE" ]
   then
@@ -743,7 +880,7 @@ function main
   cleanup
 }
 
-trap "cleanup; exit 0" SIGINT SIGTERM  #reset terminal when ^C is pressed
+trap "cleanup; exit 0" INT TERM  #reset terminal when ^C is pressed
 # trap "getTermSize" SIGWINCH            #handle window resize
 
-main $@
+main "$@"
