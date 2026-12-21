@@ -1156,7 +1156,7 @@ public:
    * @brief Register a callback for monitoring playback video started events in Web Engine.
    *
    * @param[in] callback The callback function called when playback video started.
-   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackStartCallback().
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackStartedCallback().
    */
   virtual void RegisterPlaybackVideoStartedCallback(WebEnginePlaybackVideoStartedCallback callback) = 0;
 
@@ -1164,7 +1164,7 @@ public:
    * @brief Register a callback for monitoring playback video finished events in Web Engine.
    *
    * @param[in] callback The callback function called when playback video finished.
-   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackFinishCallback().
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackFinishedCallback().
    */
   virtual void RegisterPlaybackVideoFinishedCallback(WebEnginePlaybackVideoFinishedCallback callback) = 0;
 
@@ -1172,7 +1172,7 @@ public:
    * @brief Register a callback for monitoring playback video stopped events in Web Engine.
    *
    * @param[in] callback The callback function called when playback video stopped.
-   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackStopCallback().
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackStoppedCallback().
    */
   virtual void RegisterPlaybackVideoStoppedCallback(WebEnginePlaybackVideoStoppedCallback callback) = 0;
 

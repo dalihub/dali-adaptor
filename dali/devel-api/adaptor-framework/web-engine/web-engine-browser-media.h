@@ -27,7 +27,7 @@
 namespace DALI_NAMESPACE
 {
 class WebEngineMediaPlaybackInfo;
-class WebEngineDrmInitCompleteInfo;
+class WebEngineDrmInitCompletionInfo;
 struct WebEngineAudioTracksInfo;
 struct WebEngineDrmInitData;
 struct WebEngineDrmError;
@@ -57,10 +57,10 @@ public:
   /** Hardware video decoder configuration of the device. */
   enum class HardwareDecoderCapability
   {
+    UNKNOWN,
     SINGLE,
     DOUBLE_FHD,
-    FHD_AND_UHD,
-    UNKNOWN
+    FHD_AND_UHD
   };
 
   virtual ~WebEngineBrowserMediaView() = default;
@@ -69,7 +69,7 @@ public:
    * Sets the callback called when a media resource starts to load. The callback can set the outputs of the playback information.
    * @note New path for DALi UI. WebEnginePlugin has no legacy equivalent.
    */
-  virtual void SetMediaPlaybackLoadCallback(std::function<void(WebEngineMediaPlaybackInfo&)> callback) = 0;
+  virtual void SetMediaPlaybackLoadStartedCallback(std::function<void(WebEngineMediaPlaybackInfo&)> callback) = 0;
 
   /**
    * Sets the callback called when the video of a media resource is ready.
@@ -87,24 +87,24 @@ public:
    * Sets the callback called when playback starts.
    * @note New path for DALi UI. It replaces WebEnginePlugin::RegisterPlaybackVideoStartedCallback(), which is kept for DALi Toolkit (NUI).
    */
-  virtual void SetMediaPlaybackStartCallback(std::function<void(WebEngineMediaPlaybackInfo&)> callback) = 0;
+  virtual void SetMediaPlaybackStartedCallback(std::function<void(WebEngineMediaPlaybackInfo&)> callback) = 0;
 
   /**
    * Sets the callback called when playback finishes.
    * @note New path for DALi UI. It replaces WebEnginePlugin::RegisterPlaybackVideoFinishedCallback(), which is kept for DALi Toolkit (NUI).
    */
-  virtual void SetMediaPlaybackFinishCallback(std::function<void(WebEngineMediaPlaybackInfo&)> callback) = 0;
+  virtual void SetMediaPlaybackFinishedCallback(std::function<void(WebEngineMediaPlaybackInfo&)> callback) = 0;
 
   /**
    * Sets the callback called when playback stops.
    * @note New path for DALi UI. It replaces WebEnginePlugin::RegisterPlaybackVideoStoppedCallback(), which is kept for DALi Toolkit (NUI).
    */
-  virtual void SetMediaPlaybackStopCallback(std::function<void(WebEngineMediaPlaybackInfo&)> callback) = 0;
+  virtual void SetMediaPlaybackStoppedCallback(std::function<void(WebEngineMediaPlaybackInfo&)> callback) = 0;
 
   virtual void SetAudioTracksChangedCallback(std::function<void(const WebEngineAudioTracksInfo&)> callback) = 0;
 
   virtual void SetDrmInitDataReceivedCallback(std::function<void(const WebEngineDrmInitData&)> callback) = 0;
-  virtual void SetDrmInitCompletedCallback(std::function<void(WebEngineDrmInitCompleteInfo&)> callback) = 0;
+  virtual void SetDrmInitCompletedCallback(std::function<void(WebEngineDrmInitCompletionInfo&)> callback) = 0;
   virtual void SetDrmErrorCallback(std::function<void(const WebEngineDrmError&)> callback) = 0;
 
   virtual void SetMediaPlayerMessageReceivedCallback(std::function<void(const std::string& message)> callback) = 0;
@@ -172,10 +172,10 @@ public:
  * DRM initialization completion request delivered to a callback.
  * The object and the PSSH data are valid only during the callback.
  */
-class WebEngineDrmInitCompleteInfo
+class WebEngineDrmInitCompletionInfo
 {
 public:
-  virtual ~WebEngineDrmInitCompleteInfo() = default;
+  virtual ~WebEngineDrmInitCompletionInfo() = default;
 
   virtual const uint8_t* GetPsshData() const = 0;
   virtual uint32_t GetPsshDataSize() const = 0;
