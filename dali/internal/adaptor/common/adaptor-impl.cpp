@@ -706,7 +706,12 @@ void Adaptor::SetPreRenderCallback(CallbackBase* callback)
 bool Adaptor::AddWindow(Dali::Integration::SceneHolder childWindow)
 {
   Internal::Adaptor::SceneHolder& windowImpl = Dali::GetImplementation(childWindow);
+
+  // The window may show itself while the adaptor is being set. OnWindowShown() needs to know that
+  // such a window is shown on creation.
+  mAddingWindow = true;
   windowImpl.SetAdaptor(Get());
+  mAddingWindow = false;
 
   // ChildWindow is set to the layout direction of the default window.
   windowImpl.GetRootLayer().SetProperty(Dali::Actor::Property::LAYOUT_DIRECTION, mRootLayoutDirection);
@@ -1261,13 +1266,50 @@ void Adaptor::OnWindowShown()
 
   if(PAUSED_WHILE_HIDDEN == mState)
   {
-    // Adaptor can now be resumed
-    mState = PAUSED;
+    bool resumeOnIdle = false;
 
-    Resume();
+    if(mAddingWindow)
+    {
+      // The window has shown itself while being created, in the middle of the application callback
+      // that creates it. Resuming here would process the events queued so far and render a frame
+      // before the rest of that callback is applied, such as the content still being added to the
+      // window, or a Hide() that follows. Resume from an idle enterer instead, which runs after the
+      // callback has finished.
+      if(!mResumeOnIdleInstalled)
+      {
+        mResumeOnIdleInstalled = AddIdleEnterer(MakeCallback(this, &Adaptor::ResumeOnIdle));
 
-    // Force a render task
-    RequestUpdateOnce();
+        // If this is called from another idle callback, the main loop has already passed the point
+        // where it calls the idle enterers, and would sleep until another event arrives. Trigger an
+        // event, so that it comes round again right away and the adaptor is resumed.
+        if(mResumeOnIdleInstalled && DALI_LIKELY(mNotificationTrigger))
+        {
+          mNotificationTrigger->Trigger();
+        }
+      }
+
+      resumeOnIdle = mResumeOnIdleInstalled;
+
+      if(!resumeOnIdle)
+      {
+        DALI_LOG_ERROR("Adaptor::OnWindowShown: Failed to add the idle enterer. Resume now.\n");
+      }
+    }
+
+    if(resumeOnIdle)
+    {
+      DALI_LOG_RELEASE_INFO("Adaptor::OnWindowShown: Window shown on creation. Resume on idle.\n");
+    }
+    else
+    {
+      // Adaptor can now be resumed
+      mState = PAUSED;
+
+      Resume();
+
+      // Force a render task
+      RequestUpdateOnce();
+    }
   }
   else if(RUNNING == mState)
   {
@@ -1524,6 +1566,47 @@ void Adaptor::RequestUpdateOnce()
   }
 }
 
+bool Adaptor::ResumeOnIdle()
+{
+  mResumeOnIdleInstalled = false;
+
+  // The adaptor may have been resumed already, stopped, or told to stop rendering, since the idle
+  // enterer was added.
+  if(PAUSED_WHILE_HIDDEN != mState || mRenderingStopped)
+  {
+    DALI_LOG_RELEASE_INFO("Adaptor::ResumeOnIdle: Not resumed [%d, %d]\n", mState, mRenderingStopped);
+    return false;
+  }
+
+  // The window may have been hidden again in the meantime.
+  bool anyWindowVisible = false;
+
+  for(auto window : mWindows)
+  {
+    if(window->IsVisible())
+    {
+      anyWindowVisible = true;
+      break;
+    }
+  }
+
+  if(!anyWindowVisible)
+  {
+    DALI_LOG_RELEASE_INFO("Adaptor::ResumeOnIdle: All windows are hidden. Keep paused.\n");
+    return false;
+  }
+
+  // Adaptor can now be resumed
+  mState = PAUSED;
+
+  Resume();
+
+  // Force a render task
+  RequestUpdateOnce();
+
+  return false;
+}
+
 bool Adaptor::ProcessCoreEventsFromIdle()
 {
   // Reset repeat idler flag.
@@ -1639,6 +1722,8 @@ Adaptor::Adaptor(Dali::Integration::SceneHolder window, Dali::Adaptor& adaptor, 
   mNotificationOnIdleInstalled(false),
   mRequiredIdleRepeat(false),
   mRenderingStopped(false),
+  mResumeOnIdleInstalled(false),
+  mAddingWindow(false),
   mNotificationTrigger(nullptr),
   mDaliFeedbackPlugin(),
   mFeedbackController(nullptr),
