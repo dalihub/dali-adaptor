@@ -93,6 +93,10 @@ void LogMessage(Dali::Integration::Log::DebugPriority level, std::string& messag
   }
 
   printf(format, DALI_TAG, message.c_str());
+
+  // stdout is fully buffered unless it is a terminal, but stderr is never buffered.
+  // Flush, so that the message comes out when it is logged and not after later messages of stderr.
+  fflush(stdout);
 }
 
 } // namespace TizenPlatform

@@ -38,6 +38,7 @@
 #include <dali/internal/graphics/common/graphics-factory.h>
 #include <dali/internal/system/common/environment-options.h>
 #include <dali/internal/system/common/environment-variables.h>
+#include <dali/internal/system/common/logging.h>
 #include <dali/internal/window-system/common/window-data-impl.h>
 #include <dali/internal/window-system/common/window-impl.h>
 #include <dali/internal/window-system/common/window-system-impl.h>
@@ -86,6 +87,11 @@ ApplicationController::ApplicationController(PositionSize windowPositionSize)
 : mWindowPositionSize(windowPositionSize)
 {
   mEnvironmentOptions = std::unique_ptr<EnvironmentOptions>(new EnvironmentOptions());
+
+  // The Adaptor installs the log function when it is created, which is after the window.
+  // Install it here, so that the logs before that reach the platform's log handler as well.
+  mEnvironmentOptions->SetLogFunction(Dali::TizenPlatform::LogMessage);
+  mEnvironmentOptions->InstallLogFunction();
 
   mFrameworkFactory = std::unique_ptr<FrameworkFactory>(Dali::Internal::Adaptor::CreateFrameworkFactory());
 
@@ -144,6 +150,9 @@ void ApplicationController::LaunchpadPreInitialize()
 
 void ApplicationController::PreInitialize()
 {
+  // With the UI thread enabled, this is not the thread of the constructor.
+  mEnvironmentOptions->InstallLogFunction();
+
   DALI_LOG_RELEASE_INFO("ApplicationController::PreInitialize\n");
 
   UpdateEnvironmentOptions();

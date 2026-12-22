@@ -31,6 +31,7 @@
 #include <dali/internal/adaptor/common/thread-controller-interface.h>
 #include <dali/internal/offscreen/common/offscreen-window-impl.h>
 #include <dali/internal/system/common/environment-variables.h>
+#include <dali/internal/system/common/logging.h>
 
 namespace DALI_NAMESPACE
 {
@@ -56,6 +57,11 @@ OffscreenApplication::OffscreenApplication(Dali::OffscreenApplication::Framework
   Dali::Integration::Accessibility::Bridge::DisableAutoInit();
 
   mEnvironmentOptions = std::unique_ptr<EnvironmentOptions>(new EnvironmentOptions());
+
+  // The Adaptor installs the log function when it is created, which is after the window.
+  // Install it here, so that the logs before that reach the platform's log handler as well.
+  mEnvironmentOptions->SetLogFunction(Dali::TizenPlatform::LogMessage);
+  mEnvironmentOptions->InstallLogFunction();
 
   mFrameworkFactory = std::unique_ptr<FrameworkFactory>(Dali::Internal::Adaptor::CreateFrameworkFactory());
 
