@@ -473,10 +473,10 @@ public:
   void IncreaseSurfaceResizeCounter();
 
   /**
-   * Sets layout direction of root by system language
+   * Sets the default layout direction of the root layers by the system language
    * @param[in] locale System locale
    */
-  void SetRootLayoutDirection(std::string locale);
+  void SetDefaultLayoutDirection(std::string locale);
 
   /**
    * @copydoc Dali::Adaptor::RenderOnce
@@ -834,7 +834,6 @@ private:                                          // Data
   Mutex                                mMutex;                       ///< Mutex
   ThreadMode                           mThreadMode;                  ///< The thread mode
   const bool                           mEnvironmentOptionsOwned : 1; ///< Whether we own the EnvironmentOptions (and thus, need to delete it)
-  Dali::LayoutDirection::Type          mRootLayoutDirection;         ///< LayoutDirection of window
 
   std::unique_ptr<Integration::AddOnManager> mAddOnManager; ///< Pointer to the addon manager
 
