@@ -1195,10 +1195,7 @@ DBus::ValueOrError<std::unordered_map<std::string, std::string>> BridgeAccessibl
     attributes.insert({VALUE_FORMAT_KEY, VALUE_FORMAT_TEXT_VAL});
   }
 
-  if(window && self->GetInternalActor() == window.GetRootLayer())
-  {
-    AddLocaleAttribute(attributes, self->GetInternalActor());
-  }
+  AddLocaleAttribute(attributes, self->GetInternalActor());
   return attributes;
 }
 
