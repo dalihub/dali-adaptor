@@ -7,10 +7,6 @@
 #undef ERROR
 #endif
 
-#ifdef CopyMemory
-#undef CopyMemory
-#endif
-
 #ifdef TRANSPARENT
 #undef TRANSPARENT
 #endif

@@ -30,8 +30,11 @@ static const char* gGif_100_None = TEST_RESOURCE_DIR "/canvas-none.gif";
 // this image if not exist, for negative test
 static const char* gGifNonExist = "non-exist.gif";
 
-// this image exists but it is not a gif file.
+// this image exists but it is not a gif file. wbmp image, resolution: 32*64
 static const char* gGifInvalid = TEST_RESOURCE_DIR "/invalid.gif";
+
+// this file exists but it is not an image file.
+static const char* gGifNotImage = TEST_RESOURCE_DIR "/not-an-image.gif";
 
 } // namespace
 
@@ -101,11 +104,48 @@ int UtcDaliAnimatedImageLoadingGetImageSizeN(void)
 
 int UtcDaliAnimatedImageLoadingInvalidGif(void)
 {
+  tet_infoline("Test that the image which is not a gif is loaded as a single image");
+
   Dali::AnimatedImageLoading animatedImageLoading = Dali::AnimatedImageLoading::New(gGifInvalid, true);
+
+  ImageDimensions imageSize = animatedImageLoading.GetImageSize();
+  DALI_TEST_EQUALS(imageSize.GetWidth(), 32u, TEST_LOCATION);
+  DALI_TEST_EQUALS(imageSize.GetHeight(), 64u, TEST_LOCATION);
+  DALI_TEST_EQUALS(animatedImageLoading.GetImageCount(), 1u, TEST_LOCATION);
+  DALI_TEST_EQUALS(animatedImageLoading.GetFrameInterval(0u), 0u, TEST_LOCATION);
+  DALI_TEST_EQUALS(animatedImageLoading.HasLoadingSucceeded(), true, TEST_LOCATION);
+
+  std::vector<Dali::PixelBuffer> pixelBuffers;
+  DALI_TEST_EQUALS(animatedImageLoading.LoadFramePlanes(0u, pixelBuffers, ImageDimensions()), false, TEST_LOCATION);
+
+  Dali::PixelBuffer pixelBuffer = animatedImageLoading.LoadFrame(0);
+  DALI_TEST_CHECK(pixelBuffer);
+  DALI_TEST_EQUALS(pixelBuffer.GetWidth(), 32u, TEST_LOCATION);
+  DALI_TEST_EQUALS(pixelBuffer.GetHeight(), 64u, TEST_LOCATION);
+
+  // Load with the desired size.
+  pixelBuffer = animatedImageLoading.LoadFrame(0, ImageDimensions(16u, 32u), SamplingMode::BOX_THEN_LINEAR);
+  DALI_TEST_CHECK(pixelBuffer);
+  DALI_TEST_EQUALS(pixelBuffer.GetWidth(), 16u, TEST_LOCATION);
+  DALI_TEST_EQUALS(pixelBuffer.GetHeight(), 32u, TEST_LOCATION);
+
+  END_TEST;
+}
+
+int UtcDaliAnimatedImageLoadingNotImageGifN(void)
+{
+  tet_infoline("Test that the file which is neither a gif nor an image is failed to load");
+
+  Dali::AnimatedImageLoading animatedImageLoading = Dali::AnimatedImageLoading::New(gGifNotImage, true);
   Dali::PixelBuffer          pixelBuffer          = animatedImageLoading.LoadFrame(0);
 
   // The pixel buffer should be empty.
   DALI_TEST_CHECK(!pixelBuffer);
+  DALI_TEST_EQUALS(animatedImageLoading.HasLoadingSucceeded(), false, TEST_LOCATION);
+
+  ImageDimensions imageSize = animatedImageLoading.GetImageSize();
+  DALI_TEST_EQUALS(imageSize.GetWidth(), 0u, TEST_LOCATION);
+  DALI_TEST_EQUALS(imageSize.GetHeight(), 0u, TEST_LOCATION);
 
   END_TEST;
 }

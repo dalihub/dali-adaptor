@@ -34,8 +34,8 @@
 #include <dali/devel-api/atspi-interfaces/text.h>
 #include <dali/devel-api/atspi-interfaces/value.h>
 #include <dali/internal/accessibility/bridge/navigation-sorting.h>
-#include <dali/internal/window-system/common/window-impl.h>
 #include <dali/internal/system/common/locale-context.h>
+#include <dali/internal/window-system/common/window-impl.h>
 
 //comment out 2 lines below to get more logs
 #undef LOG
@@ -628,9 +628,9 @@ BridgeAccessible::ReadingMaterialType BridgeAccessible::GetReadingMaterial()
   auto        labellingObject = findObjectByRelationType(RelationType::LABELLED_BY);
   std::string labeledByName   = labellingObject ? labellingObject->GetName() : "";
 
-  auto describedByObject = findObjectByRelationType(RelationType::DESCRIBED_BY);
-  auto attributes        = self->GetAttributes();
-  Dali::Window window    = GetWindow(self->GetInternalActor()).GetHandle();
+  auto         describedByObject = findObjectByRelationType(RelationType::DESCRIBED_BY);
+  auto         attributes        = self->GetAttributes();
+  Dali::Window window            = GetWindow(self->GetInternalActor()).GetHandle();
 
   if(mIsScreenReaderSuppressed ||
      (window && !window.IsScreenReaderAutoReadEnabled()))
@@ -1195,10 +1195,7 @@ DBus::ValueOrError<std::unordered_map<std::string, std::string>> BridgeAccessibl
     attributes.insert({VALUE_FORMAT_KEY, VALUE_FORMAT_TEXT_VAL});
   }
 
-  if(window && self->GetInternalActor() == window.GetRootLayer())
-  {
-    AddLocaleAttribute(attributes, self->GetInternalActor());
-  }
+  AddLocaleAttribute(attributes, self->GetInternalActor());
   return attributes;
 }
 

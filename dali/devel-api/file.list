@@ -18,6 +18,7 @@ SET( devel_api_src_files
   ${adaptor_devel_api_dir}/adaptor-framework/capture-devel.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/environment-variable.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/event-feeder.cpp
+  ${adaptor_devel_api_dir}/adaptor-framework/event-thread-callback.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/feedback-player.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/file-loader.cpp
   ${adaptor_devel_api_dir}/adaptor-framework/file-stream.cpp
@@ -121,6 +122,7 @@ SET( devel_api_adaptor_framework_web_engine_header_files
   ${adaptor_devel_api_dir}/adaptor-framework/web-engine/web-engine-async-request.h
   ${adaptor_devel_api_dir}/adaptor-framework/web-engine/web-engine-profile.h
   ${adaptor_devel_api_dir}/adaptor-framework/web-engine/web-engine-browser-controls.h
+  ${adaptor_devel_api_dir}/adaptor-framework/web-engine/web-engine-browser-media.h
   ${adaptor_devel_api_dir}/adaptor-framework/web-engine/web-engine-direct-rendering-session.h
   ${adaptor_devel_api_dir}/adaptor-framework/web-engine/web-engine-direct-rendering-connection.h
   ${adaptor_devel_api_dir}/adaptor-framework/web-engine/web-engine.h

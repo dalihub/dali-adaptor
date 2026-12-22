@@ -66,6 +66,11 @@ typedef uint32_t FontDescriptionId;
  */
 typedef Vector<_FcCharSet*> CharacterSetList;
 
+// Internal, client-local candidate index. Zero is invalid; never a FontId.
+using FallbackCandidateId = uint32_t;
+// Ordered occurrences, including duplicates. Owned references are released by CacheHandler.
+using FallbackFontList = std::vector<FallbackCandidateId>;
+
 /**
  * @brief FontClient implementation.
  */
@@ -78,10 +83,12 @@ public: // Dali::TextAbstraction::FontClient
    * Initializes the FreeType library.
    * Initializes the dpi values.
    *
+   * @param[in] fontFileManager The shared font file manager.
    * @param[in] horizontalDpi The horizontal dpi.
    * @param[in] verticalDpi The vertical dpi.
+   * @param[in] systemLocale The owning thread's initial system locale snapshot.
    */
-  Plugin(TextAbstraction::FontFileManager fontFlieManager, unsigned int horizontalDpi, unsigned int verticalDpi);
+  Plugin(TextAbstraction::FontFileManager fontFileManager, unsigned int horizontalDpi, unsigned int verticalDpi, const std::string& systemLocale);
 
   /**
    * Default destructor.
@@ -98,7 +105,7 @@ public: // Dali::TextAbstraction::FontClient
   /**
    * @copydoc Dali::TextAbstraction::FontClient::ClearCacheOnLocaleChanged()
    */
-  void ClearCacheOnLocaleChanged() const;
+  void ClearCacheOnLocaleChanged(const std::string& systemLocale) const;
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::SetDpi()
@@ -116,9 +123,10 @@ public: // Dali::TextAbstraction::FontClient
   void InitDefaultFontDescription() const;
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::GetDefaultPlatformFontDescription()
+   * @copydoc Dali::TextAbstraction::FontClient::GetDefaultPlatformFontDescription(FontDescription&, const std::string&)
    */
-  void GetDefaultPlatformFontDescription(FontDescription& fontDescription) const;
+  void GetDefaultPlatformFontDescription(FontDescription&   fontDescription,
+                                         const std::string& language) const;
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::GetDefaultFonts()
@@ -146,19 +154,21 @@ public: // Dali::TextAbstraction::FontClient
   bool IsCharacterSupportedByFont(FontId fontId, Character character) const;
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::FindDefaultFont()
+   * @copydoc Dali::TextAbstraction::FontClient::FindDefaultFont(Character, PointSize26Dot6, bool, const std::string&)
    */
-  FontId FindDefaultFont(Character       charcode,
-                         PointSize26Dot6 requestedPointSize,
-                         bool            preferColor) const;
+  FontId FindDefaultFont(Character          character,
+                         PointSize26Dot6    requestedPointSize,
+                         bool               preferColor,
+                         const std::string& language) const;
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::FindFallbackFont()
+   * @copydoc Dali::TextAbstraction::FontClient::FindFallbackFont(Character, const FontDescription&, PointSize26Dot6, bool, const std::string&)
    */
-  FontId FindFallbackFont(Character              charcode,
-                          const FontDescription& preferredFontDescription,
+  FontId FindFallbackFont(Character              character,
+                          const FontDescription& fontDescription,
                           PointSize26Dot6        requestedPointSize,
-                          bool                   preferColor) const;
+                          bool                   preferColor,
+                          const std::string&     language) const;
 
   /**
    * @see Dali::TextAbstraction::FontClient::GetFontId( const FontPath& path, PointSize26Dot6 requestedPointSize, FaceIndex faceIndex )
@@ -172,12 +182,13 @@ public: // Dali::TextAbstraction::FontClient
                          Property::Map*  variationsMapPtr = nullptr) const;
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::GetFontId( const FontDescription& preferredFontDescription, PointSize26Dot6 requestedPointSize, FaceIndex faceIndex, Property::Map* variationsMapPtr )
+   * @copydoc Dali::TextAbstraction::FontClient::GetFontId(const FontDescription&, PointSize26Dot6, FaceIndex, Property::Map*, const std::string&)
    */
   FontId GetFontId(const FontDescription& fontDescription,
                    PointSize26Dot6        requestedPointSize,
-                   FaceIndex              faceIndex        = 0u,
-                   Property::Map*         variationsMapPtr = nullptr) const;
+                   FaceIndex              faceIndex,
+                   Property::Map*         variationsMapPtr,
+                   const std::string&     language) const;
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::GetFontId( const BitmapFont& bitmapFont )
@@ -256,9 +267,9 @@ public: // Dali::TextAbstraction::FontClient
   void CreateVectorBlob(FontId fontId, GlyphIndex glyphIndex, VectorBlob*& blob, unsigned int& blobLength, unsigned int& nominalWidth, unsigned int& nominalHeight) const;
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::GetEllipsisGlyph()
+   * @copydoc Dali::TextAbstraction::FontClient::GetEllipsisGlyph(PointSize26Dot6, const std::string&)
    */
-  const GlyphInfo& GetEllipsisGlyph(PointSize26Dot6 requestedPointSize) const;
+  const GlyphInfo& GetEllipsisGlyph(PointSize26Dot6 requestedPointSize, const std::string& language) const;
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::IsColorGlyph()
@@ -375,28 +386,40 @@ public: // Dali::TextAbstraction::Internal::FontClient
 
 private:
   /**
-   * Get the cached font item for the given font
+   * @brief Loads a validated physical description through the existing description-size LRU.
+   * @param[in] fontDescriptionId One-based description index in CacheHandler, zero means no match.
+   * @param[in] requestedPointSize Requested size in 26.6 points.
+   * @param[in] faceIndex Face index; explicit-language requests require zero.
+   * @param[in] variationsMapPtr Borrowed optional variation map.
+   * @return Client-local FontId, or zero when loading fails.
+   */
+  FontId GetFontIdFromDescription(FontDescriptionId fontDescriptionId,
+                                  PointSize26Dot6   requestedPointSize,
+                                  FaceIndex         faceIndex,
+                                  Property::Map*    variationsMapPtr) const;
+
+  /**
+   * Get the cached font item, recreating an evicted resource from its identity.
+   * No font matching or new ID issuance occurs during recreation.
    * @param[in] fontId The font id to search for
-   * @return the matching cached font item
+   * @return The matching item, or nullptr for an invalid ID or recreation failure.
    */
   const FontCacheItemInterface* GetCachedFontItem(FontId fontId) const;
 
   /**
-   * @brief Finds within the @p fontList a font which support the @p carcode.
-   *
-   * @param[in] fontList A list of font paths, family, width, weight and slant.
-   * @param[in] characterSetList A list that contains a character set for each description of the font list.
-   * @param[in] charcode The character for which a font is needed.
-   * @param[in] requestedPointSize The point size in 26.6 fractional points.
-   * @param[in] preferColor @e true if a color font is preferred.
-   *
-   * @return A valid font identifier, or zero if no font is found.
+   * @brief Loads a covering candidate without losing earlier usable non-color fonts.
+   * @param[in] fontList Ordered IDs belonging to this FontClient only.
+   * @param[in] character Character to cover.
+   * @param[in] requestedPointSize Requested size in 26.6 points.
+   * @param[in] preferColor Whether to continue searching for a color font.
+   * @param[in] language Empty preserves legacy family revalidation.
+   * @return A usable FontId, or zero if no candidate loads.
    */
-  FontId FindFontForCharacter(const FontList&         fontList,
-                              const CharacterSetList& characterSetList,
-                              Character               charcode,
+  FontId FindFontForCharacter(const FallbackFontList& fontList,
+                              Character               character,
                               PointSize26Dot6         requestedPointSize,
-                              bool                    preferColor) const;
+                              bool                    preferColor,
+                              const std::string&      language) const;
 
   /**
    * @brief Creates a font.
@@ -406,6 +429,7 @@ private:
    * @param[in] faceIndex A face index.
    * @param[in] cacheDescription Whether to cache the font description.
    * @param[in] variationsMapPtr The variations used in variable fonts.
+   * @param[in] restoredFontId Existing identity to restore without matching; zero creates a new identity.
    *
    * @return The font identifier.
    */
@@ -413,7 +437,8 @@ private:
                     PointSize26Dot6 requestedPointSize,
                     FaceIndex       faceIndex,
                     bool            cacheDescription,
-                    Property::Map*  variationsMapPtr) const;
+                    Property::Map*  variationsMapPtr,
+                    FontId          restoredFontId = 0u) const;
 
   /**
    * @brief Creates a scalable face font cache item.
@@ -431,6 +456,8 @@ private:
    * @param[in] hasColorTables Whether the font has color tables.
    * @param[in] colorInfo Pre-computed color font table info.
    * @param[in] renderability The color font renderability classification.
+   * @param[in] identityPointSize Caller size before atlas limitation.
+   * @param[in] restoredFontId Existing identity, or zero for a new font.
    *
    * @return The font identifier, or 0 on failure.
    */
@@ -441,7 +468,9 @@ private:
                                 Property::Map*                          variationsMapPtr,
                                 bool                                    hasColorTables,
                                 const FontFaceManager::ColorFontInfo&   colorInfo,
-                                FontFaceManager::ColorFontRenderability renderability) const;
+                                FontFaceManager::ColorFontRenderability renderability,
+                                PointSize26Dot6                         identityPointSize,
+                                FontId                                  restoredFontId) const;
 
   /**
    * @brief Caches font data for the specified font path if it is not already cached.

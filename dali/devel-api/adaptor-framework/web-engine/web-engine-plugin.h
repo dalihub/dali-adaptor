@@ -1148,6 +1148,7 @@ public:
    * @brief Register a callback for monitoring playback video ready events in Web Engine.
    *
    * @param[in] callback The callback function called when playback video is ready.
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackReadyCallback().
    */
   virtual void RegisterPlaybackVideoReadyCallback(WebEnginePlaybackVideoReadyCallback callback) = 0;
 
@@ -1155,6 +1156,7 @@ public:
    * @brief Register a callback for monitoring playback video started events in Web Engine.
    *
    * @param[in] callback The callback function called when playback video started.
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackStartedCallback().
    */
   virtual void RegisterPlaybackVideoStartedCallback(WebEnginePlaybackVideoStartedCallback callback) = 0;
 
@@ -1162,6 +1164,7 @@ public:
    * @brief Register a callback for monitoring playback video finished events in Web Engine.
    *
    * @param[in] callback The callback function called when playback video finished.
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackFinishedCallback().
    */
   virtual void RegisterPlaybackVideoFinishedCallback(WebEnginePlaybackVideoFinishedCallback callback) = 0;
 
@@ -1169,6 +1172,7 @@ public:
    * @brief Register a callback for monitoring playback video stopped events in Web Engine.
    *
    * @param[in] callback The callback function called when playback video stopped.
+   * @note Legacy path kept for DALi Toolkit (NUI). New code should use WebEngineBrowserMediaView::SetMediaPlaybackStoppedCallback().
    */
   virtual void RegisterPlaybackVideoStoppedCallback(WebEnginePlaybackVideoStoppedCallback callback) = 0;
 
@@ -1176,6 +1180,7 @@ public:
    * @brief Register a callback for monitoring playback video paused events in Web Engine.
    *
    * @param[in] callback The callback function called when playback video paused.
+   * @note Legacy path kept for DALi Toolkit (NUI). WebEngineBrowserMediaView has no equivalent.
    */
   virtual void RegisterPlaybackVideoPausedCallback(WebEnginePlaybackVideoPausedCallback callback) = 0;
 
@@ -1197,7 +1202,7 @@ public:
   /**
    * @brief Initializes rendering through a native image.
    *
-   * Call once on the event thread before navigation, instead of Create().
+   * Call once before navigation, instead of Create().
    * Failed initialization must release partially allocated resources.
    * The native image is exposed through GetNativeImageInterface().
    *
@@ -1212,7 +1217,7 @@ public:
   /**
    * @brief Initializes direct rendering and returns its render session.
    *
-   * Call once on the event thread before navigation, instead of Create().
+   * Call once before navigation, instead of Create().
    * Failed initialization must release partially allocated resources.
    * The session must finish rendering before Destroy(). Render() and ReleaseGraphicsResources()
    * run on the render thread. Unsupported direct rendering has no native-image fallback.

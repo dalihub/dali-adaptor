@@ -25,7 +25,6 @@
 #pragma push_macro("ERROR")
 #pragma push_macro("TRUE")
 #pragma push_macro("FALSE")
-#pragma push_macro("CopyMemory")
 #pragma push_macro("CreateWindow")
 #pragma push_macro("min")
 #pragma push_macro("max")
@@ -40,7 +39,6 @@
 #undef ERROR
 #undef TRUE
 #undef FALSE
-#undef CopyMemory
 #undef CreateWindow
 #undef min
 #undef max
@@ -169,7 +167,6 @@ protected:
 #pragma pop_macro("max")
 #pragma pop_macro("min")
 #pragma pop_macro("CreateWindow")
-#pragma pop_macro("CopyMemory")
 #pragma pop_macro("FALSE")
 #pragma pop_macro("TRUE")
 #pragma pop_macro("ERROR")

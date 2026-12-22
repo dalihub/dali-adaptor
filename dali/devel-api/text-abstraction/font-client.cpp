@@ -98,9 +98,19 @@ void FontClient::ClearCache()
   GetImplementation(*this).ClearCache();
 }
 
+FontCacheClearedSignalType& FontClient::FontCacheClearedSignal()
+{
+  return GetImplementation(*this).FontCacheClearedSignal();
+}
+
 void FontClient::ClearCacheOnLocaleChanged()
 {
   GetImplementation(*this).ClearCacheOnLocaleChanged();
+}
+
+void FontClient::ClearCacheOnLocaleChanged(const std::string& locale)
+{
+  GetImplementation(*this).ClearCacheOnLocaleChanged(locale);
 }
 
 void FontClient::SetDpi(unsigned int horizontalDpi, unsigned int verticalDpi)
@@ -140,7 +150,13 @@ void FontClient::InitDefaultFontDescription()
 
 void FontClient::GetDefaultPlatformFontDescription(FontDescription& fontDescription)
 {
-  GetImplementation(*this).GetDefaultPlatformFontDescription(fontDescription);
+  GetImplementation(*this).GetDefaultPlatformFontDescription(fontDescription, {});
+}
+
+void FontClient::GetDefaultPlatformFontDescription(FontDescription&   fontDescription,
+                                                   const std::string& language)
+{
+  GetImplementation(*this).GetDefaultPlatformFontDescription(fontDescription, language);
 }
 
 void FontClient::GetSystemFonts(FontList& systemFonts)
@@ -169,7 +185,15 @@ FontId FontClient::FindDefaultFont(Character       charcode,
 {
   return GetImplementation(*this).FindDefaultFont(charcode,
                                                   requestedPointSize,
-                                                  preferColor);
+                                                  preferColor, {});
+}
+
+FontId FontClient::FindDefaultFont(Character          character,
+                                   PointSize26Dot6    requestedPointSize,
+                                   bool               preferColor,
+                                   const std::string& language)
+{
+  return GetImplementation(*this).FindDefaultFont(character, requestedPointSize, preferColor, language);
 }
 
 FontId FontClient::FindFallbackFont(Character              charcode,
@@ -177,7 +201,17 @@ FontId FontClient::FindFallbackFont(Character              charcode,
                                     PointSize26Dot6        requestedPointSize,
                                     bool                   preferColor)
 {
-  return GetImplementation(*this).FindFallbackFont(charcode, preferredFontDescription, requestedPointSize, preferColor);
+  return GetImplementation(*this).FindFallbackFont(charcode, preferredFontDescription, requestedPointSize, preferColor, {});
+}
+
+FontId FontClient::FindFallbackFont(Character              character,
+                                    const FontDescription& fontDescription,
+                                    PointSize26Dot6        requestedPointSize,
+                                    bool                   preferColor,
+                                    const std::string&     language)
+{
+  return GetImplementation(*this).FindFallbackFont(character, fontDescription, requestedPointSize,
+                                                   preferColor, language);
 }
 
 FontId FontClient::GetFontId(const FontPath& path, PointSize26Dot6 requestedPointSize, FaceIndex faceIndex)
@@ -193,7 +227,16 @@ FontId FontClient::GetFontId(const FontDescription& fontDescription,
   return GetImplementation(*this).GetFontId(fontDescription,
                                             requestedPointSize,
                                             faceIndex,
-                                            variationsMapPtr);
+                                            variationsMapPtr, {});
+}
+
+FontId FontClient::GetFontId(const FontDescription& fontDescription,
+                             PointSize26Dot6        requestedPointSize,
+                             FaceIndex              faceIndex,
+                             Property::Map*         variationsMapPtr,
+                             const std::string&     language)
+{
+  return GetImplementation(*this).GetFontId(fontDescription, requestedPointSize, faceIndex, variationsMapPtr, language);
 }
 
 FontId FontClient::GetFontId(const BitmapFont& bitmapFont)
@@ -262,9 +305,15 @@ void FontClient::CreateVectorBlob(FontId fontId, GlyphIndex glyphIndex, VectorBl
   GetImplementation(*this).CreateVectorBlob(fontId, glyphIndex, blob, blobLength, nominalWidth, nominalHeight);
 }
 
+const GlyphInfo& FontClient::GetEllipsisGlyph(PointSize26Dot6    requestedPointSize,
+                                              const std::string& language)
+{
+  return GetImplementation(*this).GetEllipsisGlyph(requestedPointSize, language);
+}
+
 const GlyphInfo& FontClient::GetEllipsisGlyph(PointSize26Dot6 requestedPointSize)
 {
-  return GetImplementation(*this).GetEllipsisGlyph(requestedPointSize);
+  return GetImplementation(*this).GetEllipsisGlyph(requestedPointSize, {});
 }
 
 bool FontClient::IsColorGlyph(FontId fontId, GlyphIndex glyphIndex)

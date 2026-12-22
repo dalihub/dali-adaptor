@@ -468,7 +468,9 @@ public: // Dali::Internal::Adaptor::SceneHolder
   Dali::Any GetNativeRawHandle() const override;
 
   /**
-   * @copydoc Dali::Internal::Adaptor::SceneHolder::IsVisible
+   * @brief Returns whether the window is visible or not.
+   * @return True if the window counts as shown and is not iconified, false otherwise.
+   * @see IsRegardedAsShown()
    */
   bool IsVisible() const override;
 
@@ -815,6 +817,18 @@ private:
    * @return True to keep waiting, false when the native window is hidden
    */
   bool OnNativeHideTimer();
+
+  /**
+   * @brief Checks whether the window counts as shown, leaving iconification aside.
+   *
+   * A window that has been shown or hidden counts as what it was last asked to be. One that
+   * nobody has shown or hidden yet counts as shown only while something other than its creator
+   * is about to show it: the default window, and a window created to show itself when the
+   * adaptor is set. A window that is left for its creator to show does not, until Show() is called.
+   *
+   * @return True if the window counts as shown
+   */
+  bool IsRegardedAsShown() const;
 
   /**
    * @brief Called when the window's geometry data is changed by display server or client.

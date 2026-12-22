@@ -27,6 +27,7 @@
 #include <locale>
 #include <sstream>
 #include <climits>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -371,6 +372,48 @@ const Dali::WebEngineProfileApi* InitializeRuntime(uint32_t legacyArgumentCount 
   return initializationSucceeded ? api : nullptr;
 }
 
+/**
+ * @brief The incognito profile shared by legacy WebEngine::Create(argc, argv) views.
+ *
+ * Accessed under runtimeMutex. Only the views own it, so the incognito session
+ * ends when the last legacy incognito view is destroyed.
+ */
+std::weak_ptr<Dali::WebEngineProfile>& LegacyIncognitoProfile()
+{
+  static std::weak_ptr<Dali::WebEngineProfile> profile;
+  return profile;
+}
+
+bool HasLegacyIncognitoArgument(uint32_t argc, const char* const* argv)
+{
+  if(!argv)
+  {
+    return false;
+  }
+  for(uint32_t i = 0; i < argc; ++i)
+  {
+    if(argv[i] && std::strstr(argv[i], "--incognito"))
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+Dali::WebEngineProfilePtr AcquireLegacyIncognitoProfile()
+{
+  if(auto profile = LegacyIncognitoProfile().lock())
+  {
+    return profile;
+  }
+  auto profile = Dali::WebEngineRuntime::CreateProfile(true, "");
+  if(profile)
+  {
+    LegacyIncognitoProfile() = profile;
+  }
+  return profile;
+}
+
 } // unnamed namespace
 
 WebEnginePtr WebEngine::New(int32_t type)
@@ -397,6 +440,13 @@ Dali::WebEngineContext* WebEngine::GetContext(bool isIncognito)
   {
     return nullptr;
   }
+  if(isIncognito)
+  {
+    if(auto profile = LegacyIncognitoProfile().lock())
+    {
+      return profile->GetContext();
+    }
+  }
   if(!WebEnginePluginObject::GetInstance().InitializeContextHandle())
   {
     return nullptr;
@@ -416,6 +466,13 @@ Dali::WebEngineCookieManager* WebEngine::GetCookieManager(bool isIncognito)
   if(!InitializeRuntime())
   {
     return nullptr;
+  }
+  if(isIncognito)
+  {
+    if(auto profile = LegacyIncognitoProfile().lock())
+    {
+      return profile->GetCookieManager();
+    }
   }
   if(!WebEnginePluginObject::GetInstance().InitializeCookieManagerHandle())
   {
@@ -486,7 +543,19 @@ void WebEngine::Create(uint32_t width, uint32_t height, uint32_t argc, char** ar
     DALI_LOG_ERROR("WebEngine: native-image initialization failed\n");
     return;
   }
-  auto profile = Dali::WebEngineRuntime::GetDefaultProfile();
+  Dali::WebEngineProfilePtr profile;
+  if(HasLegacyIncognitoArgument(argc, argv))
+  {
+    profile = AcquireLegacyIncognitoProfile();
+    if(!profile)
+    {
+      DALI_LOG_ERROR("WebEngine: incognito is unavailable on this backend; using the default profile\n");
+    }
+  }
+  if(!profile)
+  {
+    profile = Dali::WebEngineRuntime::GetDefaultProfile();
+  }
   if(!Dali::WebEngineRuntime::CreateView(Dali::WebEngine::DownCast(Dali::BaseHandle(this)), profile, width, height))
   {
     DALI_LOG_ERROR("WebEngine: native-image initialization failed\n");

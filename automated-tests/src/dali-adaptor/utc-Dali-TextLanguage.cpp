@@ -18,35 +18,12 @@
 #include <dali/devel-api/text-abstraction/font-client.h>
 #include <dali/devel-api/text-abstraction/glyph-info.h>
 #include <dali/devel-api/text-abstraction/shaping.h>
+
 #include <algorithm>
 #include <string>
 #include <vector>
 
 using namespace Dali;
-
-namespace
-{
-struct LocaleRestore
-{
-  LocaleRestore()
-  : locale(TextAbstraction::GetLocaleFull())
-  {
-    // Both getters are prefixes of the input; the longer one restores both.
-    const auto& language = TextAbstraction::GetLocale();
-    if(language.size() > locale.size())
-    {
-      locale = language;
-    }
-  }
-
-  ~LocaleRestore()
-  {
-    TextAbstraction::SetLocale(locale);
-  }
-
-  std::string locale;
-};
-} // unnamed namespace
 
 int UtcDaliTextLanguageRfc5646P(void)
 {
@@ -115,6 +92,23 @@ int UtcDaliTextLanguageInputContractP(void)
     DALI_TEST_CHECK(TextAbstraction::NormalizeLanguageTag(result, result));
     DALI_TEST_EQUALS(result, tag, TEST_LOCATION);
   }
+  for(const char* input : {"SR-cYRL-rs", "SR_cYRL_rs.UTF-8"})
+  {
+    std::string locale = input;
+    DALI_TEST_CHECK(TextAbstraction::NormalizeLanguageLocale(locale, locale));
+    DALI_TEST_EQUALS(locale, std::string("sr-cyrl-rs"), TEST_LOCATION);
+  }
+  for(const char* input : {"sr_RS@latin", ".UTF-8", "en_US.", "en_US.UTF 8", "en_US.UTF.8"})
+  {
+    result = "preserved";
+    DALI_TEST_CHECK(!TextAbstraction::NormalizeLanguageLocale(input, result));
+    DALI_TEST_EQUALS(result, std::string("preserved"), TEST_LOCATION);
+    std::string alias = input;
+    DALI_TEST_CHECK(!TextAbstraction::NormalizeLanguageLocale(alias, alias));
+    DALI_TEST_EQUALS(alias, std::string(input), TEST_LOCATION);
+  }
+  DALI_TEST_CHECK(TextAbstraction::NormalizeLanguageLocale("", result));
+  DALI_TEST_CHECK(result.empty());
   std::string alias = "sr_RS";
   DALI_TEST_CHECK(!TextAbstraction::NormalizeLanguageTag(alias, alias));
   DALI_TEST_EQUALS(alias, std::string("sr_RS"), TEST_LOCATION);
@@ -143,7 +137,7 @@ int UtcDaliTextLanguageInputContractP(void)
 
 int UtcDaliTextLanguageSystemLocaleP(void)
 {
-  LocaleRestore restore;
+  // The test runner isolates locale changes in a separate process.
   namespace Text  = TextAbstraction;
   auto fontClient = Text::FontClient::New(96u, 96u);
   auto fontId     = fontClient.GetFontId(std::string(TEST_RESOURCE_DIR) + "/fonts/dejavu/DejaVuSans.ttf", 24u * 64u);

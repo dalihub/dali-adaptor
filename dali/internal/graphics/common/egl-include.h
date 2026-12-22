@@ -12,7 +12,6 @@
 #undef TRUE
 #undef FALSE
 
-#undef CopyMemory
 #undef CreateWindow
 
 #undef min

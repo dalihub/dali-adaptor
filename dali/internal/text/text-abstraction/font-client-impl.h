@@ -19,6 +19,7 @@
  */
 
 // EXTERNAL INCLUDES
+#include <memory>
 #include <dali/public-api/common/intrusive-ptr.h>
 #include <dali/public-api/object/base-object.h>
 
@@ -119,9 +120,19 @@ public: // API for Dali::TextAbstraction::FontClient used.
   void ClearCache();
 
   /**
+   * @copydoc Dali::TextAbstraction::FontClient::FontCacheClearedSignal()
+   */
+  FontCacheClearedSignalType& FontCacheClearedSignal();
+
+  /**
    * @copydoc Dali::TextAbstraction::FontClient::ClearCacheOnLocaleChanged()
    */
   void ClearCacheOnLocaleChanged();
+
+  /**
+   * @copydoc Dali::TextAbstraction::FontClient::ClearCacheOnLocaleChanged(const std::string&)
+   */
+  void ClearCacheOnLocaleChanged(const std::string& locale);
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::SetDpi()
@@ -159,9 +170,9 @@ public: // API for Dali::TextAbstraction::FontClient used.
   void InitDefaultFontDescription();
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::GetDefaultPlatformFontDescription()
+   * @copydoc Dali::TextAbstraction::FontClient::GetDefaultPlatformFontDescription(FontDescription&, const std::string&)
    */
-  void GetDefaultPlatformFontDescription(FontDescription& fontDescription);
+  void GetDefaultPlatformFontDescription(FontDescription& fontDescription, const std::string& language);
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::GetSystemFonts()
@@ -184,19 +195,21 @@ public: // API for Dali::TextAbstraction::FontClient used.
   bool IsCharacterSupportedByFont(FontId fontId, Character character);
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::FindDefaultFont()
+   * @copydoc Dali::TextAbstraction::FontClient::FindDefaultFont(Character, PointSize26Dot6, bool, const std::string&)
    */
-  FontId FindDefaultFont(Character       charcode,
-                         PointSize26Dot6 requestedPointSize,
-                         bool            preferColor);
+  FontId FindDefaultFont(Character          character,
+                         PointSize26Dot6    requestedPointSize,
+                         bool               preferColor,
+                         const std::string& language);
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::FindFallbackFont()
+   * @copydoc Dali::TextAbstraction::FontClient::FindFallbackFont(Character, const FontDescription&, PointSize26Dot6, bool, const std::string&)
    */
-  FontId FindFallbackFont(Character              charcode,
-                          const FontDescription& preferredFontDescription,
+  FontId FindFallbackFont(Character              character,
+                          const FontDescription& fontDescription,
                           PointSize26Dot6        requestedPointSize,
-                          bool                   preferColor);
+                          bool                   preferColor,
+                          const std::string&     language);
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::GetFontId( const FontPath& path, PointSize26Dot6 requestedPointSize, FaceIndex faceIndex )
@@ -204,12 +217,13 @@ public: // API for Dali::TextAbstraction::FontClient used.
   FontId GetFontId(const FontPath& path, PointSize26Dot6 requestedPointSize, FaceIndex faceIndex);
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::GetFontId( const FontDescription& fontDescription, PointSize26Dot6 requestedPointSize, FaceIndex faceIndex, Property::Map* variationsMapPtr )
+   * @copydoc Dali::TextAbstraction::FontClient::GetFontId(const FontDescription&, PointSize26Dot6, FaceIndex, Property::Map*, const std::string&)
    */
   FontId GetFontId(const FontDescription& fontDescription,
                    PointSize26Dot6        requestedPointSize,
                    FaceIndex              faceIndex,
-                   Property::Map*         variationsMapPtr = nullptr);
+                   Property::Map*         variationsMapPtr,
+                   const std::string&     language);
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::GetFontId( const BitmapFont& bitmapFont )
@@ -278,9 +292,9 @@ public: // API for Dali::TextAbstraction::FontClient used.
   void CreateVectorBlob(FontId fontId, GlyphIndex glyphIndex, VectorBlob*& blob, unsigned int& blobLength, unsigned int& nominalWidth, unsigned int& nominalHeight);
 
   /**
-   * @copydoc Dali::TextAbstraction::FontClient::GetEllipsisGlyph()
+   * @copydoc Dali::TextAbstraction::FontClient::GetEllipsisGlyph(PointSize26Dot6, const std::string&)
    */
-  const GlyphInfo& GetEllipsisGlyph(PointSize26Dot6 requestedPointSize);
+  const GlyphInfo& GetEllipsisGlyph(PointSize26Dot6 requestedPointSize, const std::string& language);
 
   /**
    * @copydoc Dali::TextAbstraction::FontClient::IsColorGlyph()
@@ -370,6 +384,8 @@ public: // API for Dali::TextAbstraction::Internal::FontClient used.
    * @param[in] fontId The font id.
    *
    * @return The pointer to the FreeType Font Face.
+   * @note Borrowed from this client's face manager. Clear or destruction invalidates
+   * the pointer; another size or variation request may change the shared face state.
    */
   FT_FaceRec_* GetFreetypeFace(FontId fontId);
 
@@ -387,6 +403,8 @@ public: // API for Dali::TextAbstraction::Internal::FontClient used.
    *
    * @param fontId The font id.
    * @return The harfbuzz font data, or nullptr if failed.
+   * @note Borrowed from the resident face item. Consume it before another FontId's
+   * resource lookup, DPI-dependent font recreation, cache clear or destruction.
    */
   HarfBuzzFontHandle GetHarfBuzzFont(FontId fontId);
 
@@ -445,6 +463,7 @@ private:
   Plugin* mPlugin;
 
   TextAbstraction::FontFileManager mFontFileManager;
+  std::string                      mSystemLocale; ///< Main-thread locale snapshot for lazy plugin creation.
 
   // Allows DPI to be set without loading plugin
   unsigned int mDpiHorizontal;
@@ -452,6 +471,8 @@ private:
 
   // Signal emitted when custom font directory is added
   CustomFontAddedSignalType mCustomFontAddedSignal;
+  // Created only when Get() registers this instance, after preloading has joined.
+  std::unique_ptr<FontCacheClearedSignalType> mFontCacheClearedSignal;
 }; // class FontClient
 
 } // namespace Internal

@@ -41,7 +41,11 @@ public:
   virtual bool StopInspectorServer() = 0;
 };
 
-/** Optional browser controls and notifications for a native view. */
+/**
+ * Optional browser controls and notifications for a native view.
+ * Before the native view is created or after WebEnginePlugin::Destroy(), controls have no effect and
+ * RequestPageVisibility() returns false. Callback setters still store the callback.
+ */
 class WebEngineBrowserView
 {
 public:
@@ -60,8 +64,17 @@ public:
   virtual void SetImeOpenedCallback(std::function<void()> callback) = 0;
   virtual void SetImeClosedCallback(std::function<void()> callback) = 0;
 
-  virtual void SetSubtitleNotificationsEnabled(bool enabled) = 0;
   virtual void SetSoftwareAudioDecodingEnabled(bool enabled) = 0;
   virtual void SetMousePointerSupportEnabled(bool enabled) = 0;
+};
+
+/** Optional browser settings, implemented by the object returned from WebEnginePlugin::GetSettings(). */
+class WebEngineBrowserSettings
+{
+public:
+  virtual ~WebEngineBrowserSettings() = default;
+
+  virtual void SetSubtitleNotificationsEnabled(bool enabled) = 0;
+  virtual void SetMediaPlaybackNotificationsEnabled(bool enabled) = 0;
 };
 } // namespace DALI_NAMESPACE

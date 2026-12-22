@@ -123,6 +123,7 @@ void WebEngineDirectRenderingState::OnEvent()
   }
   if(mFrameReady.exchange(false) && mFrameSubmitted)
   {
+    // Copied because the callback may close this connection, which clears mFrameSubmitted.
     auto submitted = mFrameSubmitted;
     submitted();
   }

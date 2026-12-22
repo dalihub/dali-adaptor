@@ -149,10 +149,39 @@ FT_Error FontFaceManager::LoadFace(const FT_Library& freeTypeLibrary, const Font
         colorInfo     = DetectColorFontTables(ftFace);
         renderability = GetColorFontRenderability(ftFace, colorInfo);
       }
-      mFreeTypeFaces[fontPath] = FaceCacheData(ftFace, colorInfo, renderability);
+      try
+      {
+        mFreeTypeFaces.emplace(fontPath, FaceCacheData(ftFace, colorInfo, renderability));
+      }
+      catch(...)
+      {
+        FT_Done_Face(ftFace);
+        ftFace = nullptr;
+        throw;
+      }
     }
   }
   return error;
+}
+
+void FontFaceManager::ShareHarfBuzzFace(const FontPath& fontPath, FT_Face freeTypeFace, hb_font_t* font)
+{
+  auto found = mFreeTypeFaces.find(fontPath);
+  if(found == mFreeTypeFaces.end() || found->second.mFreeTypeFace != freeTypeFace || !font || font == hb_font_get_empty() ||
+     hb_font_get_face(font) == hb_face_get_empty())
+  {
+    return;
+  }
+  auto& face = found->second.mHarfBuzzFace;
+  if(!face)
+  {
+    face = hb_face_reference(hb_font_get_face(font));
+  }
+  else
+  {
+    // Keep each font's scale, coordinates, and DALi callback data unchanged.
+    hb_font_set_face(font, face);
+  }
 }
 
 void FontFaceManager::ReferenceFace(const FontPath& fontPath)
@@ -253,6 +282,12 @@ FT_Error FontFaceManager::ActivateFace(FT_Face ftFace, const PointSize26Dot6 req
   FaceSizeCacheDataPtr   faceSizePtr;
   FT_Error               error;
 
+  // A failed activation must not leave the previous size marked active.
+  // Keep its map node on success so switching sizes needs no extra allocation.
+  auto resetActivation = [this](FT_Face face)
+  { mActivatedSizes.erase(face); };
+  std::unique_ptr<FT_FaceRec, decltype(resetActivation)> activationGuard(ftFace, resetActivation);
+
   if(iter != mLRUFaceSizeCache.End())
   {
     error = ApplyVariationCoordinates(ftFace, freeTypeCoords);
@@ -262,21 +297,27 @@ FT_Error FontFaceManager::ActivateFace(FT_Face ftFace, const PointSize26Dot6 req
       return error;
     }
 
-    mActivatedSizes[ftFace] = ActivatedSizeData(requestedPointSize, variationsHash);
     faceSizePtr             = mLRUFaceSizeCache.GetElement(iter);
     error                   = FT_Activate_Size(faceSizePtr->mFreeTypeSize);
     if(DALI_UNLIKELY(error != FT_Err_Ok))
     {
       DALI_LOG_ERROR("FT_Activate_Size fail, error code:0x%02X\n", error);
     }
+    else
+    {
+      mActivatedSizes[ftFace] = ActivatedSizeData(requestedPointSize, variationsHash);
+      activationGuard.release();
+    }
     return error;
   }
 
   if(mLRUFaceSizeCache.IsFull())
   {
-    auto removedData = mLRUFaceSizeCache.PopWithKey();
-    if(removedData.first.mRequestedPointSize == mActivatedSizes[removedData.first.mFreeTypeFace].mRequestedPointSize &&
-       removedData.first.mVariationsHash == mActivatedSizes[removedData.first.mFreeTypeFace].mVariationsHash)
+    auto       removedData = mLRUFaceSizeCache.PopWithKey();
+    const auto activated   = mActivatedSizes.find(removedData.first.mFreeTypeFace);
+    if(activated != mActivatedSizes.end() &&
+       removedData.first.mRequestedPointSize == activated->second.mRequestedPointSize &&
+       removedData.first.mVariationsHash == activated->second.mVariationsHash)
     {
       DALI_LOG_DEBUG_INFO("FontClient::Plugin::FontFaceManager::ActivateFace, cache size : %zu, erase : %p\n", mLRUFaceSizeCache.Count(), removedData.second->mFreeTypeSize);
       mActivatedSizes.erase(removedData.first.mFreeTypeFace);
@@ -290,18 +331,19 @@ FT_Error FontFaceManager::ActivateFace(FT_Face ftFace, const PointSize26Dot6 req
     return error;
   }
 
-  FT_Size ftSize;
-  error = FT_New_Size(ftFace, &ftSize);
+  // Establish ownership before any later allocation can fail.
+  faceSizePtr = std::make_shared<FaceSizeCacheData>();
+  error       = FT_New_Size(ftFace, &faceSizePtr->mFreeTypeSize);
   if(DALI_UNLIKELY(error != FT_Err_Ok))
   {
     DALI_LOG_ERROR("FT_New_Size fail, error code:0x%02X\n", error);
     return error;
   }
 
+  const FT_Size ftSize = faceSizePtr->mFreeTypeSize;
   error = FT_Activate_Size(ftSize);
   if(DALI_UNLIKELY(error != FT_Err_Ok))
   {
-    FT_Done_Size(ftSize);
     DALI_LOG_ERROR("FT_Activate_Size fail, error code:0x%02X\n", error);
     return error;
   }
@@ -309,15 +351,13 @@ FT_Error FontFaceManager::ActivateFace(FT_Face ftFace, const PointSize26Dot6 req
   error = FT_Set_Char_Size(ftFace, 0u, FT_F26Dot6(requestedPointSize), mDpiHorizontal, mDpiVertical);
   if(DALI_UNLIKELY(error != FT_Err_Ok))
   {
-    FT_Done_Size(ftSize);
     DALI_LOG_ERROR("FT_Set_Char_Size fail, error code:0x%02X\n", error);
     return error;
   }
 
-  mActivatedSizes[ftFace]    = ActivatedSizeData(requestedPointSize, variationsHash);
-  faceSizePtr                = std::make_shared<FaceSizeCacheData>();
-  faceSizePtr->mFreeTypeSize = std::move(ftSize);
   mLRUFaceSizeCache.Push(key, faceSizePtr);
+  mActivatedSizes[ftFace] = ActivatedSizeData(requestedPointSize, variationsHash);
+  activationGuard.release();
 
   return error;
 }
@@ -514,6 +554,8 @@ FT_Error FontFaceManager::SelectFixedSize(FT_Face ftFace, const PointSize26Dot6 
   FT_Error error = FT_Select_Size(ftFace, fixedSizeIndex);
   if(DALI_UNLIKELY(error != FT_Err_Ok))
   {
+    // A driver failure need not preserve the previously selected strike.
+    mSelectedIndices.erase(ftFace);
     DALI_LOG_ERROR("FT_Select_Size fail, error code:0x%02X\n", error);
   }
   else
@@ -555,6 +597,8 @@ void FontFaceManager::ClearCache()
 // FontFaceManager::FaceCacheData
 void FontFaceManager::FaceCacheData::ReleaseData()
 {
+  hb_face_destroy(mHarfBuzzFace);
+  mHarfBuzzFace = nullptr;
   FT_Done_Face(mFreeTypeFace);
   mFreeTypeFace = nullptr;
 }

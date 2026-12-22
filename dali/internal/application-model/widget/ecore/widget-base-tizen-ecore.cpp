@@ -28,6 +28,7 @@
 
 #include <dali/devel-api/adaptor-framework/widget-impl.h>
 #include <dali/devel-api/adaptor-framework/widget.h>
+#include <dali/devel-api/adaptor-framework/window-devel.h>
 #include <dali/internal/system/tizen/widget-application-impl-tizen.h>
 
 // EXTERNAL INCLUDES
@@ -64,7 +65,8 @@ int OnInstanceInit(widget_base_instance_h instanceHandle, bundle* content, int w
   }
   else
   {
-    window = Dali::Window::New(PositionSize(0, 0, w, h), "", false);
+    // Nothing shows a widget window afterwards, so it shows itself when the adaptor is set on it.
+    window = Dali::DevelWindow::New(PositionSize(0, 0, w, h), "", false, true);
     if(window)
     {
       DALI_LOG_RELEASE_INFO("Widget Instance create new Window  (win:%p, cnt:%d) (%dx%d) (id:%s )\n", &window, application->GetWidgetCount(), w, h, std::string(id).c_str());

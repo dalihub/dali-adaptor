@@ -249,6 +249,17 @@ public: // AdaptorInternalServices implementation
   virtual bool AddWindow(Dali::Integration::SceneHolder childWindow);
 
   /**
+   * @brief Checks whether the given scene holder is the default window of this adaptor.
+   *
+   * The default window is the one the adaptor was created with. Every other scene holder is
+   * added afterwards through AddWindow().
+   *
+   * @param[in] sceneHolder The scene holder to check
+   * @return True if it is the default window
+   */
+  bool IsDefaultWindow(const Dali::Internal::Adaptor::SceneHolder& sceneHolder) const;
+
+  /**
    * Removes an existing Window instance from the Adaptor
    * @param[in]  window The Window instance
    */
@@ -462,10 +473,10 @@ public:
   void IncreaseSurfaceResizeCounter();
 
   /**
-   * Sets layout direction of root by system language
+   * Sets the default layout direction of the root layers by the system language
    * @param[in] locale System locale
    */
-  void SetRootLayoutDirection(std::string locale);
+  void SetDefaultLayoutDirection(std::string locale);
 
   /**
    * @copydoc Dali::Adaptor::RenderOnce
@@ -708,6 +719,14 @@ private:
   bool ProcessCoreEventsFromIdle();
 
   /**
+   * Resumes the adaptor from main loop idle handler, if it is still paused because all the windows
+   * were hidden and a window is visible by now. Installed by OnWindowShown() when a window shows
+   * itself on creation while the adaptor is paused.
+   * @return false, so that it is called only once
+   */
+  bool ResumeOnIdle();
+
+  /**
    * Sets up system information if needs
    */
   void SetupSystemInformation();
@@ -796,6 +815,8 @@ private:                                          // Data
   bool                                 mNotificationOnIdleInstalled;           ///< whether the idle handler is installed to send an notification event
   bool                                 mRequiredIdleRepeat;                    ///< whether we need to repeat installed notification event in idle handler
   bool                                 mRenderingStopped;                      ///< whether rendering new frames is stopped permanently
+  bool                                 mResumeOnIdleInstalled;                 ///< whether the idle handler is installed to resume the adaptor
+  bool                                 mAddingWindow;                          ///< whether a window is being added, so that a window shown now is shown on creation
   TriggerEventFactory::TriggerEventPtr mNotificationTrigger;                   ///< Notification event trigger
   FeedbackPluginProxy*                 mDaliFeedbackPlugin;                    ///< Used to access feedback support
   FeedbackController*                  mFeedbackController;                    ///< Plays feedback effects for Dali-Toolkit UI Controls.
@@ -813,7 +834,6 @@ private:                                          // Data
   Mutex                                mMutex;                       ///< Mutex
   ThreadMode                           mThreadMode;                  ///< The thread mode
   const bool                           mEnvironmentOptionsOwned : 1; ///< Whether we own the EnvironmentOptions (and thus, need to delete it)
-  Dali::LayoutDirection::Type          mRootLayoutDirection;         ///< LayoutDirection of window
 
   std::unique_ptr<Integration::AddOnManager> mAddOnManager; ///< Pointer to the addon manager
 
