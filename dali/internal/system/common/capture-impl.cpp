@@ -249,6 +249,7 @@ void Capture::SetupRenderTask(const Dali::Vector2& position, const Dali::Vector2
   mSceneHolderHandle            = sceneHolder;
   Dali::RenderTaskList taskList = sceneHolder.GetRenderTaskList();
   mRenderTask                   = taskList.CreateTask();
+  mRenderTask.SetInputEnabled(false);
   mRenderTask.SetOrderIndex(ORDER_INDEX_CAPTURE_RENDER_TASK);
   mRenderTask.SetRefreshRate(Dali::RenderTask::REFRESH_ONCE);
   mRenderTask.SetSourceActor(source);
