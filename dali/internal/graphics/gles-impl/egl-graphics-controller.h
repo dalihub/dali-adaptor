@@ -557,8 +557,11 @@ public:
     }
 
     // Process discards
-    // Note : we don't need to be ResourceContext when we destroy resources.
-    //        Instead of Container objects : FBO and Program for our cases.
+    // Note : Most resources can be destroyed in any context.
+    //        FBO, Pipeline and Program are destroyed in the ResourceContext. We switch to it and destroy them at once.
+    //        Textures are destroyed in the ResourceContext as well, to work around a driver issue.
+    //        But they are the exception : we never switch only for them, because it is too expensive.
+    //        They stay queued until the ResourceContext becomes current. See ProcessDiscardQueues().
     if(!mDiscardFramebufferQueue.empty() ||
        !mDiscardPipelineQueue.empty() ||
        !mDiscardProgramQueue.empty())

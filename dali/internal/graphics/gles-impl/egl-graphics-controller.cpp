@@ -337,6 +337,11 @@ void EglGraphicsController::ResolvePresentRenderTarget(GLES::RenderTarget* rende
   {
     auto* surfaceInterface = reinterpret_cast<Dali::Integration::RenderSurfaceInterface*>(renderTarget->GetCreateInfo().surface);
     surfaceInterface->MakeContextCurrent();
+
+    // Keep the current context in step with EGL.
+    // The resource context could have been activated to destroy resources after the render pass.
+    ActivateSurfaceContext(surfaceInterface);
+
     surfaceInterface->PostRender();
 
     // EGL always presents at eglSwapBuffer(), called at PostRender()
@@ -368,6 +373,16 @@ void EglGraphicsController::ResolvePresentRenderTarget(GLES::RenderTarget* rende
 
 void EglGraphicsController::PostRender()
 {
+  // Destroy the textures which were kept while a surface context was current.
+  // NOTE : We can assume that current context is resource context now.
+  if(!mDiscardTextureSet.empty())
+  {
+    DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "Flush(deferred texture discards)");
+
+    // Flush as a whole, so that the create and update queues never keep a destroyed object.
+    Flush();
+  }
+
   {
     DALI_TIME_CHECKER_SCOPE(gTimeCheckerFilter, "TextureDependencyChecker::Reset");
     mTextureDependencyChecker.Reset();
@@ -870,7 +885,15 @@ void EglGraphicsController::ProcessDiscardQueues()
   ProcessDiscardQueue<GLES::Framebuffer>(mDiscardFramebufferQueue);
 
   // Process textures
-  ProcessDiscardSet<GLES::Texture>(mDiscardTextureSet);
+  // Textures are destroyed in the resource context only.
+  // Some drivers do not release the memory of a texture which is destroyed in a surface context.
+  // While a surface context is current they stay queued, so that destroying them never costs a context switch.
+  // They are destroyed by the next flush in the resource context, at the latest by PostRender().
+  // Note : No GL call is made during shutdown.
+  if((mCurrentContext == mContext.get()) || gIsShuttingDown)
+  {
+    ProcessDiscardSet<GLES::Texture>(mDiscardTextureSet);
+  }
 
   // Process RenderPass
   ProcessDiscardQueue<GLES::RenderPass>(mDiscardRenderPassQueue);
