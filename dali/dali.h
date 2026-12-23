@@ -46,6 +46,7 @@
 #include <dali/public-api/adaptor-framework/key-grab.h>
 #include <dali/public-api/adaptor-framework/key.h>
 #include <dali/public-api/adaptor-framework/keyboard.h>
+#include <dali/public-api/adaptor-framework/locale/locale-utils.h>
 #include <dali/public-api/adaptor-framework/mouse-in-out-event.h>
 #include <dali/public-api/adaptor-framework/native-image.h>
 #include <dali/public-api/adaptor-framework/pixel-buffer-operations.h>
