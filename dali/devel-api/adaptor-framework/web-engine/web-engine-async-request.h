@@ -35,6 +35,8 @@ class WebEnginePlugin;
  * The request can be used, and its shared pointer copied and released, on any
  * thread, so a worker thread can respond after the interception callback returns.
  * Ignore() succeeds only on the interception callback's thread while that callback runs.
+ * GetBody() and GetBodySize() return data only on the interception callback's thread
+ * while that callback runs. The body pointer is valid until the callback returns.
  */
 class WebEngineAsyncRequest
 {
@@ -52,6 +54,8 @@ public:
   virtual bool SetResponse(const std::string& headers, const uint8_t* body, uint32_t length) = 0;
   virtual bool SetResponseBody(const uint8_t* body, uint32_t length) = 0;
   virtual bool WriteResponseChunk(const uint8_t* body, uint32_t length) = 0;
+  virtual const uint8_t* GetBody() const = 0;
+  virtual uint32_t GetBodySize() const = 0;
 };
 using WebEngineAsyncRequestPtr = std::shared_ptr<WebEngineAsyncRequest>;
 
