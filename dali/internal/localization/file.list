@@ -1,0 +1,48 @@
+# module: localization, backend: common (built on every profile)
+SET( adaptor_localization_common_src_files
+    ${adaptor_localization_dir}/common/translation-impl.cpp
+)
+
+# module: localization, backend: tizen
+SET( adaptor_localization_tizen_src_files
+    ${adaptor_localization_dir}/common/translation-gettext.cpp
+    ${adaptor_localization_dir}/tizen/translation-impl-tizen.cpp
+)
+
+# module: localization, backend: ubuntu-x11
+SET( adaptor_localization_ubuntu_x11_src_files
+    ${adaptor_localization_dir}/common/mo-catalog.cpp
+    ${adaptor_localization_dir}/common/translation-gettext.cpp
+    ${adaptor_localization_dir}/common/translation-mo.cpp
+)
+
+# module: localization, backend: libuv-x11
+SET( adaptor_localization_libuv_x11_src_files
+    ${adaptor_localization_dir}/common/mo-catalog.cpp
+    ${adaptor_localization_dir}/common/translation-gettext.cpp
+    ${adaptor_localization_dir}/common/translation-mo.cpp
+)
+
+# module: localization, backend: glib-x11
+SET( adaptor_localization_glib_x11_src_files
+    ${adaptor_localization_dir}/common/mo-catalog.cpp
+    ${adaptor_localization_dir}/common/translation-gettext.cpp
+    ${adaptor_localization_dir}/common/translation-mo.cpp
+)
+
+# module: localization, backend: android
+SET( adaptor_localization_android_src_files
+    ${adaptor_localization_dir}/generic/translation-impl-generic.cpp
+)
+
+# module: localization, backend: windows
+SET( adaptor_localization_windows_src_files
+    ${adaptor_localization_dir}/common/mo-catalog.cpp
+    ${adaptor_localization_dir}/common/translation-gettext.cpp
+    ${adaptor_localization_dir}/common/translation-mo.cpp
+)
+
+# module: localization, backend: macos
+SET( adaptor_localization_macos_src_files
+    ${adaptor_localization_dir}/generic/translation-impl-generic.cpp
+)

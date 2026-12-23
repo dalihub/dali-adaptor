@@ -28,6 +28,9 @@ include( ${ADAPTOR_ROOT}/dali/internal/input/file.list )
 SET( adaptor_legacy_dir ${ADAPTOR_ROOT}/dali/internal/legacy )
 include( ${ADAPTOR_ROOT}/dali/internal/legacy/file.list )
 
+SET( adaptor_localization_dir ${ADAPTOR_ROOT}/dali/internal/localization )
+include( ${ADAPTOR_ROOT}/dali/internal/localization/file.list )
+
 SET( adaptor_network_dir ${ADAPTOR_ROOT}/dali/internal/network )
 include( ${ADAPTOR_ROOT}/dali/internal/network/file.list )
 

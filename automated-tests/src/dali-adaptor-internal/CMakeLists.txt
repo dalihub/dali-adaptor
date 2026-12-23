@@ -59,6 +59,7 @@ IF(NOT WIN32)
   LIST(APPEND TC_SOURCES
     utc-Dali-ImeBridge.cpp
     utc-Dali-ImeBridgeContext.cpp
+    utc-Dali-Translation.cpp
   )
 ENDIF()
 
