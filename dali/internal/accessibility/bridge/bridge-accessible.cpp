@@ -63,6 +63,12 @@ void AddLocaleAttribute(std::unordered_map<std::string, std::string>& attributes
   if(actor)
   {
     locale = Dali::Integration::ToStdString(actor.GetEffectiveLanguage());
+    // Match the format returned by Locale::GetLocaleName().
+    const auto codeset = locale.find('.');
+    if(codeset != std::string::npos)
+    {
+      locale.erase(codeset);
+    }
   }
   if(locale.empty())
   {
