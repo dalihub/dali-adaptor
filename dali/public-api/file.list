@@ -39,6 +39,11 @@ SET( public_api_header_files
   ${adaptor_public_api_dir}/dali-adaptor-common.h
 )
 
+# The scanner and SDK installer share this list of public declarations.
+SET( public_api_interface_header_files
+  # ${adaptor_public_api_dir}/interfaces/example.h
+)
+
 SET( public_api_text_abstraction_header_files
   ${adaptor_public_api_dir}/text-abstraction/text-abstraction.h
 )

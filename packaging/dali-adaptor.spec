@@ -115,6 +115,18 @@ BuildRequires:  pkgconfig(rpc-port)
 BuildRequires:  awk
 BuildRequires:  cmake
 BuildRequires:  python3
+# Tizen 10 and later provide the Clang bindings for Python 3.
+# Older build roots can opt in once the matching packages are available.
+%if 0%{?tizen_version_major} >= 10
+%bcond_without query_interface_scan
+%else
+%bcond_with query_interface_scan
+%endif
+%if %{with query_interface_scan}
+BuildRequires:  python3 >= 3.9
+BuildRequires:  python-clang >= 10
+BuildRequires:  clang-devel >= 10
+%endif
 BuildRequires:  giflib-devel
 BuildRequires:  pkgconfig(fontconfig)
 BuildRequires:  libjpeg-turbo-devel
@@ -491,6 +503,9 @@ cmake_flags="$cmake_flags -DCOMPONENT_APPLICATION_SUPPORT=YES"
 # that a re-run of cmake inside the build directory keeps it.
 cmake -DENABLE_PROFILE=TIZEN \
       -DDALI_DATA_RW_DIR="%{dali3_data_dir}" -DDALI_DATA_RO_DIR="%{dali3_data_dir}" \
+%if %{with query_interface_scan}
+      -DDALI_QUERY_INTERFACE_REQUIRED=ON \
+%endif
       -DDALI_LEGACY_ALIASES=%{?with_dali2_aliases:ON}%{!?with_dali2_aliases:OFF} \
       -DENABLE_STATIC_THORVG=%{?with_static_thorvg:ON}%{!?with_static_thorvg:OFF} \
       $cmake_flags .
@@ -624,6 +639,7 @@ end
 %{_includedir}/dali3/dali/extension-api/*
 %{_includedir}/dali3/dali/doc/*
 %{_libdir}/pkgconfig/dali3-adaptor.pc
+%{_datadir}/dali3-adaptor/query-interfaces.json
 
 %files integration-devel
 %defattr(-,root,root,-)

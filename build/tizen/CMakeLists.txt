@@ -623,6 +623,29 @@ TARGET_INCLUDE_DIRECTORIES(${name}
     $<INSTALL_INTERFACE:${DALI_EXPORT_INCLUDE_DIR}>
 )
 
+# Scan the same declarations that the adaptor installs in the SDK.
+IF(DEFINED ${core_name}_QUERY_INTERFACE_CMAKE)
+  SET(QUERY_INTERFACE_CMAKE ${${core_name}_QUERY_INTERFACE_CMAKE})
+  SET(CORE_QUERY_MANIFEST ${${core_name}_QUERY_INTERFACE_MANIFEST})
+ELSE()
+  PKG_GET_VARIABLE(QUERY_INTERFACE_CMAKE ${core_name} query_interface_cmake)
+  PKG_GET_VARIABLE(CORE_QUERY_MANIFEST ${core_name} query_interface_manifest)
+ENDIF()
+IF(NOT EXISTS "${QUERY_INTERFACE_CMAKE}")
+  MESSAGE(FATAL_ERROR "Install ${core_name} with query-interface tools first")
+ENDIF()
+INCLUDE(${QUERY_INTERFACE_CMAKE})
+# Static builds also install a manifest for downstream SDK users.
+DALI_GENERATE_QUERY_INTERFACES(
+  TARGET ${name}
+  SOURCE_ROOT ${ROOT_SRC_DIR}
+  HEADER_DIRS dali
+  INTERFACE_HEADERS ${public_api_interface_header_files}
+  HEADER_LIST dali/query-interface-headers.list
+  DEPENDENCY_MANIFESTS ${CORE_QUERY_MANIFEST}
+  INSTALL_INCLUDE_DIR ${INCLUDE_DIR}
+  INSTALL_MANIFEST_DIR share/${name})
+
 IF(WIN32 AND NOT STATIC)
   # Keep dllexport local to the adaptor DLL.  Directory-wide definitions leak
   # into plugin subdirectories and incorrectly mark imported adaptor APIs as
@@ -697,6 +720,7 @@ IF( INSTALL_CMAKE_MODULES )
     include(CMakeFindDependencyMacro)
 ${PACKAGE_DEPENDENCIES}
     include(\${CMAKE_CURRENT_LIST_DIR}/${name}-targets.cmake)
+    set(${name}_QUERY_INTERFACE_MANIFEST \${CMAKE_CURRENT_LIST_DIR}/query-interfaces.json)
   ")
   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${name}-config.cmake DESTINATION share/${name})
 
@@ -776,6 +800,7 @@ SET( androidadaptorintegrationapidir ${INCLUDE_DIR}/dali/integration-api/adaptor
 
 # Install headers
 INSTALL( FILES ${public_api_header_files} DESTINATION ${tizenadaptorpublicapidir} )
+INSTALL_HEADERS_WITH_DIRECTORY( public_api_interface_header_files ${adaptor_public_api_dir} dali/public-api )
 INSTALL_HEADERS_WITH_DIRECTORY( adaptor_extension_api_header_files ${adaptor_extension_api_dir} dali/extension-api )
 INSTALL_HEADERS_WITH_DIRECTORY( adaptor_integration_api_header_files ${adaptor_integration_api_dir} dali/integration-api )
 IF( USE_IME_BRIDGE )
