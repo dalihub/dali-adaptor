@@ -54,7 +54,7 @@ VectorAnimationRendererEventManager::VectorAnimationRendererEventManager()
   mProcessorRegistered(false),
   mEventHandlerRemovedDuringEventProcessing(false)
 {
-  auto result = tvg::Initializer::init(1);
+  auto result = tvg::Initializer::init(0);
   if(result != tvg::Result::Success)
   {
     DALI_LOG_ERROR("VectorAnimationRendererEventManager: Failed to initialize ThorVG\n");
