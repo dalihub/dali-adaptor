@@ -76,6 +76,9 @@ public:
     }
   }
 
+  KeyMap(const KeyMap&)            = delete; ///< Deleted copy constructor.
+  KeyMap& operator=(const KeyMap&) = delete; ///< Deleted copy assignment operator.
+
   int GetKeyCode(const char* keyName)
   {
     // If lookup table is not initialized, initialize lookup table

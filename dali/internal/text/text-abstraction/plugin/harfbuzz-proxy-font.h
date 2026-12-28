@@ -50,6 +50,8 @@ public:
   // Destructor
   ~HarfBuzzProxyFont();
 
+  HarfBuzzProxyFont& operator=(const HarfBuzzProxyFont&) = delete; ///< Deleted copy assignment operator.
+
 public:
   // Public API area.
 

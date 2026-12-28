@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 #include <dali/devel-api/adaptor-framework/image-loading-devel.h>
 #include <dali/devel-api/threading/mutex.h>
@@ -117,6 +118,23 @@ struct ImageFrame
     }
   }
 
+  ImageFrame(const ImageFrame&)            = delete; ///< Deleted copy constructor.
+  ImageFrame& operator=(const ImageFrame&) = delete; ///< Deleted copy assignment operator.
+  ImageFrame& operator=(ImageFrame&&)      = delete; ///< Deleted move assignment operator.
+
+  /**
+   * @brief Move constructor. The frame data moves to the new frame.
+   * It is what lets a std::vector hold the frames.
+   */
+  ImageFrame(ImageFrame&& rhs) noexcept
+  : index(rhs.index),
+    data(rhs.data),
+    info(rhs.info),
+    loaded(rhs.loaded)
+  {
+    rhs.data = nullptr;
+  }
+
   int       index;
   uint32_t* data; /* frame decoding data */
   FrameInfo info; /* special image type info */
@@ -183,6 +201,9 @@ struct LoaderInfo
         globalMap = nullptr;
       }
     }
+
+    FileData(const FileData&)            = delete; ///< Deleted copy constructor.
+    FileData& operator=(const FileData&) = delete; ///< Deleted copy assignment operator.
 
     bool LoadFile();
 
@@ -260,6 +281,9 @@ struct GifAccessor : public GifAccessorBase
 #endif
     }
   }
+
+  GifAccessor(const GifAccessor&)            = delete; ///< Deleted copy constructor.
+  GifAccessor& operator=(const GifAccessor&) = delete; ///< Deleted copy assignment operator.
 
   /**
    * @brief Copy data from gif file into buffer.
@@ -700,7 +724,7 @@ FrameInfo* NewFrame(GifAnimationData& animated, int transparent, int dispose, in
   frame.index = index;
   // that frame is stored AT image/screen size
 
-  animated.frames.push_back(frame);
+  animated.frames.push_back(std::move(frame));
 
   DALI_LOG_INFO(gGifLoadingLogFilter, Debug::Concise, "NewFrame: animated.frames.size() = %d\n", animated.frames.size());
 

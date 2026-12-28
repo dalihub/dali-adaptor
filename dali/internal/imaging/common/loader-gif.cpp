@@ -62,6 +62,9 @@ struct AutoCleanupGif
     }
   }
 
+  AutoCleanupGif(const AutoCleanupGif&)            = delete; ///< Deleted copy constructor.
+  AutoCleanupGif& operator=(const AutoCleanupGif&) = delete; ///< Deleted copy assignment operator.
+
   GifFileType*& gifInfo;
 };
 

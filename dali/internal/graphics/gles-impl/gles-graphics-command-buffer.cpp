@@ -56,6 +56,9 @@ class CommandPool
       }
     }
 
+    Block(const Block&)            = delete; ///< Deleted copy constructor.
+    Block& operator=(const Block&) = delete; ///< Deleted copy assignment operator.
+
     T*        ptr{nullptr};
     uint32_t  dataSize{0u};
     uint32_t  capacity{0u};

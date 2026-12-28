@@ -86,6 +86,9 @@ public:
    */
   ~NativeImageAndroid() override;
 
+  NativeImageAndroid(const NativeImageAndroid&)            = delete; ///< Deleted copy constructor.
+  NativeImageAndroid& operator=(const NativeImageAndroid&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc Dali::NativeImage::CreateResource()
    */

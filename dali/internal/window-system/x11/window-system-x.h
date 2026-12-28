@@ -110,6 +110,9 @@ public:
    */
   ~WindowSystemX();
 
+  WindowSystemX(const WindowSystemX&)            = delete; ///< Deleted copy constructor.
+  WindowSystemX& operator=(const WindowSystemX&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * Get the screen size
    */

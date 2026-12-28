@@ -196,6 +196,9 @@ public:
     }
   }
 
+  WindowSystemTcoreWl(const WindowSystemTcoreWl&)            = delete; ///< Deleted copy constructor.
+  WindowSystemTcoreWl& operator=(const WindowSystemTcoreWl&) = delete; ///< Deleted copy assignment operator.
+
   /// @return The display this window system owns, connected now if an earlier attempt failed; nullptr if it still cannot be connected.
   tizen_core_wl_display_h GetTcoreDisplay()
   {

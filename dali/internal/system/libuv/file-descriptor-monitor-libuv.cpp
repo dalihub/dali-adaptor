@@ -75,6 +75,9 @@ public:
     delete mCallback;
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   static void PollCallback(uv_poll_t* handle, int status, int events)
   {
     if(handle->data)

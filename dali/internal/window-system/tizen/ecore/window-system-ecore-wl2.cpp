@@ -106,6 +106,9 @@ public:
     ecore_shutdown();
   }
 
+  WindowSystemEcoreWl2(const WindowSystemEcoreWl2&)            = delete; ///< Deleted copy constructor.
+  WindowSystemEcoreWl2& operator=(const WindowSystemEcoreWl2&) = delete; ///< Deleted copy assignment operator.
+
   bool GetKeyCodeFromKeymap(const char* keyName, uint32_t& keyCode)
   {
     if(!mKeyMap || !mKeymapChangedEventHandler || !mDisconnectedEventHandler)

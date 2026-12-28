@@ -106,6 +106,9 @@ public:
    */
   ~NativeImageQueueTizen() override;
 
+  NativeImageQueueTizen(const NativeImageQueueTizen&)            = delete; ///< Deleted copy constructor.
+  NativeImageQueueTizen& operator=(const NativeImageQueueTizen&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc Dali::NativeImageInterface::CreateResource
    */

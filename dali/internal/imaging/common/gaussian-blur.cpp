@@ -51,6 +51,9 @@ struct MemoryFinalizer
     }
   }
 
+  MemoryFinalizer(const MemoryFinalizer&)            = delete; ///< Deleted copy constructor.
+  MemoryFinalizer& operator=(const MemoryFinalizer&) = delete; ///< Deleted copy assignment operator.
+
   T*& mArray;
 };
 

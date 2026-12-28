@@ -35,6 +35,9 @@ public:
 
   ~Impl();
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   std::iostream& GetStream();
 
   FILE* GetFile();

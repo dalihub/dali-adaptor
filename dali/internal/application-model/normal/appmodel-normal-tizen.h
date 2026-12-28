@@ -43,6 +43,10 @@ public:
   int  AppMain(void* data);
   void AppExit();
 
+private:
+  AppModelNormal(const AppModelNormal&)            = delete; ///< Deleted copy constructor.
+  AppModelNormal& operator=(const AppModelNormal&) = delete; ///< Deleted copy assignment operator.
+
 private: // impl members
   struct Impl;
   Impl* mImpl;

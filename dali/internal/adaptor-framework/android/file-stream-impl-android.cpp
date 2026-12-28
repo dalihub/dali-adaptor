@@ -73,12 +73,17 @@ public:
 
 struct FileStream::Impl::PlatformSpecificImpl
 {
+  PlatformSpecificImpl() = default;
+
   ~PlatformSpecificImpl()
   {
     mVectorStream.reset();
     delete mStreamBuffer;
     mStreamBuffer = nullptr;
   }
+
+  PlatformSpecificImpl(const PlatformSpecificImpl&)            = delete; ///< Deleted copy constructor.
+  PlatformSpecificImpl& operator=(const PlatformSpecificImpl&) = delete; ///< Deleted copy assignment operator.
 
   std::unique_ptr<std::iostream> mVectorStream;
   std::streambuf*                mStreamBuffer{nullptr};

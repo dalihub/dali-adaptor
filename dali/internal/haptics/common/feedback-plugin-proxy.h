@@ -86,6 +86,9 @@ public:
   void PlayFeedbackPattern(int type, int pattern);
 
 private:
+  FeedbackPluginProxy(const FeedbackPluginProxy&)            = delete; ///< Deleted copy constructor.
+  FeedbackPluginProxy& operator=(const FeedbackPluginProxy&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * Dynamically loads the feedback plugin.
    */

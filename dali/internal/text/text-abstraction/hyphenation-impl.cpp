@@ -107,6 +107,9 @@ struct Hyphenation::Plugin
 #endif
   }
 
+  Plugin(const Plugin&)            = delete; ///< Deleted copy constructor.
+  Plugin& operator=(const Plugin&) = delete; ///< Deleted copy assignment operator.
+
   std::string GetPathForLanguage(const char* lang)
   {
     std::string path    = HYPHEN_DIC;

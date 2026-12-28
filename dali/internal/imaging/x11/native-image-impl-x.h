@@ -83,6 +83,9 @@ public:
    */
   ~NativeImageX() override;
 
+  NativeImageX(const NativeImageX&)            = delete; ///< Deleted copy constructor.
+  NativeImageX& operator=(const NativeImageX&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc Dali::NativeImage::CreateResource()
    */

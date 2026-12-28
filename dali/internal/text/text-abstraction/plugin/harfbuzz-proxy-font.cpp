@@ -61,6 +61,9 @@ struct HarfBuzzProxyFont::Impl
     }
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
 public:
   /**
    * @brief Create new harfbuzz font.

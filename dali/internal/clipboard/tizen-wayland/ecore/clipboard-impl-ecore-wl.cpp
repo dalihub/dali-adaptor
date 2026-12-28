@@ -64,6 +64,9 @@ struct Clipboard::Impl
     ecore_event_handler_del(mSelectionHanlder);
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   bool HasType(const std::string& mimeType)
   {
     Ecore_Wl2_Display* display = ecore_wl2_connected_display_get(NULL);

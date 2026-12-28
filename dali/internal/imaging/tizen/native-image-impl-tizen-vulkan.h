@@ -85,6 +85,9 @@ public:
    */
   ~NativeImageTizenVulkan() override;
 
+  NativeImageTizenVulkan(const NativeImageTizenVulkan&)            = delete; ///< Deleted copy constructor.
+  NativeImageTizenVulkan& operator=(const NativeImageTizenVulkan&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc Dali::NativeImage::CreateResource()
    */

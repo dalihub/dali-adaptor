@@ -50,6 +50,9 @@ public:
    */
   virtual ~EglSyncObject();
 
+  EglSyncObject(const EglSyncObject&)            = delete; ///< Deleted copy constructor.
+  EglSyncObject& operator=(const EglSyncObject&) = delete; ///< Deleted copy assignment operator.
+
   bool IsSynced() override;
 
   /**

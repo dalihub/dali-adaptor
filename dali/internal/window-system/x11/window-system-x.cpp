@@ -531,6 +531,9 @@ struct WindowSystemX::Impl
     XCloseDisplay(mDisplay);
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   ::Display* GetXDisplay()
   {
     return mDisplay;

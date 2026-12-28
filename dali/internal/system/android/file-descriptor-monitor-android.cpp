@@ -48,6 +48,9 @@ struct FileDescriptorMonitorAndroid::Impl
     delete mCallback;
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   // Data
   CallbackBase* mCallback;
   int           mFileDescriptor;

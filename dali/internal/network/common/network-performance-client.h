@@ -68,6 +68,9 @@ public:
    */
   ~NetworkPerformanceClient();
 
+  NetworkPerformanceClient(const NetworkPerformanceClient&)            = delete; ///< Deleted copy constructor.
+  NetworkPerformanceClient& operator=(const NetworkPerformanceClient&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @return client unique id
    */
