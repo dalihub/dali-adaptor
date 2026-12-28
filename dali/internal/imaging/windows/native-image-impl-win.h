@@ -84,6 +84,9 @@ public:
    */
   ~NativeImageWin() override;
 
+  NativeImageWin(const NativeImageWin&)            = delete; ///< Deleted copy constructor.
+  NativeImageWin& operator=(const NativeImageWin&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc Dali::NativeImage::CreateResource()
    */

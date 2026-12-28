@@ -44,6 +44,10 @@ public:
   int  AppMain(void* data);
   void AppExit();
 
+private:
+  AppModelComponentBased(const AppModelComponentBased&)            = delete; ///< Deleted copy constructor.
+  AppModelComponentBased& operator=(const AppModelComponentBased&) = delete; ///< Deleted copy assignment operator.
+
 private: // impl members
   struct Impl;
   Impl* mImpl;

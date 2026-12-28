@@ -76,6 +76,9 @@ struct GlibCallbackData
     delete mRemoveFromContainerFunction;
   }
 
+  GlibCallbackData(const GlibCallbackData&)            = delete; ///< Deleted copy constructor.
+  GlibCallbackData& operator=(const GlibCallbackData&) = delete; ///< Deleted copy assignment operator.
+
   static gboolean IdleCallback(gpointer userData)
   {
     gboolean          retValue     = G_SOURCE_REMOVE;

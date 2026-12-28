@@ -143,6 +143,9 @@ struct Clipboard::Impl
     }
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   uint32_t GenerateDataId()
   {
     ++mDataId;

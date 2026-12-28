@@ -53,6 +53,9 @@ struct TcoreCallbackData
     delete mRemoveFromContainerFunction;
   }
 
+  TcoreCallbackData(const TcoreCallbackData&)            = delete; ///< Deleted copy constructor.
+  TcoreCallbackData& operator=(const TcoreCallbackData&) = delete; ///< Deleted copy assignment operator.
+
   CallbackBase*       mCallback;                    ///< call back
   CallbackBase*       mRemoveFromContainerFunction; ///< Called to remove the callbackdata from the callback container
   tizen_core_source_h mSource;                      ///< tizen core idle source

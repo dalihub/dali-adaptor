@@ -47,6 +47,10 @@ public:
   int  AppMain(void* data);
   void AppExit();
 
+private:
+  AppModelWidget(const AppModelWidget&)            = delete; ///< Deleted copy constructor.
+  AppModelWidget& operator=(const AppModelWidget&) = delete; ///< Deleted copy assignment operator.
+
 private: // impl members
   struct Impl;
   Impl* mImpl;

@@ -124,6 +124,8 @@ struct FontFaceCacheItem : public FontCacheItemInterface
 
   virtual ~FontFaceCacheItem();
 
+  FontFaceCacheItem& operator=(const FontFaceCacheItem&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc FontCacheItemInterface::GetFontMetrics()
    */

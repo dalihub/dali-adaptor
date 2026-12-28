@@ -81,6 +81,9 @@ public:
    */
   ~NativeImageCocoa() override;
 
+  NativeImageCocoa(const NativeImageCocoa&)            = delete; ///< Deleted copy constructor.
+  NativeImageCocoa& operator=(const NativeImageCocoa&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc Dali::NativeImage::CreateResource()
    */

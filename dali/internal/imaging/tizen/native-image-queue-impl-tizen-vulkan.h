@@ -135,6 +135,9 @@ public:
    */
   ~NativeImageQueueTizenVulkan() override;
 
+  NativeImageQueueTizenVulkan(const NativeImageQueueTizenVulkan&)            = delete; ///< Deleted copy constructor.
+  NativeImageQueueTizenVulkan& operator=(const NativeImageQueueTizenVulkan&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc Dali::NativeImageInterface::CreateResource
    */

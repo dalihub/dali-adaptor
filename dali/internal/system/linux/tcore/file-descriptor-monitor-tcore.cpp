@@ -60,6 +60,9 @@ struct FileDescriptorMonitorTcore::Impl
     delete mCallback;
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   static bool SourcePrepare(tizen_core_source_h /*source*/, int* timeout, void* /*userData*/)
   {
     if(timeout)

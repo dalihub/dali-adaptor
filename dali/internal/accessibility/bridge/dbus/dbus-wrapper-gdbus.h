@@ -78,6 +78,8 @@ struct GdbusDBusWrapper : public DBusWrapper
         unref_call;                                                  \
       }                                                              \
     }                                                                \
+    name##Impl(const name##Impl&)            = delete;               \
+    name##Impl& operator=(const name##Impl&) = delete;               \
   };                                                                 \
   DEFINE_GS(name, g_dbus_name, )
 
@@ -123,6 +125,9 @@ struct GdbusDBusWrapper : public DBusWrapper
         }
       }
     }
+
+    MessageIterImpl(const MessageIterImpl&)            = delete; ///< Deleted copy constructor.
+    MessageIterImpl& operator=(const MessageIterImpl&) = delete; ///< Deleted copy assignment operator.
   };
 
   static GVariant* get_value(const std::shared_ptr<MessageIter>& iter)
@@ -185,6 +190,9 @@ struct GdbusDBusWrapper : public DBusWrapper
         g_object_unref(Conn);
       }
     }
+
+    ObjectImpl(const ObjectImpl&)            = delete; ///< Deleted copy constructor.
+    ObjectImpl& operator=(const ObjectImpl&) = delete; ///< Deleted copy assignment operator.
   };
 
   static std::shared_ptr<ObjectImpl> create_obj(GDBusConnection* conn, const std::string& bus, const std::string& path, bool eraseOnExit = false)
@@ -235,8 +243,8 @@ struct GdbusDBusWrapper : public DBusWrapper
 
   struct ProxyImpl : public Proxy
   {
-    GDBusProxy*                                Value;
-    bool                                       EraseOnExit;
+    GDBusProxy*                                 Value;
+    bool                                        EraseOnExit;
     std::shared_ptr<DBus::GdbusPropertyMonitor> propertyMonitor;
 
     ProxyImpl(GDBusProxy* value, bool eraseOnExit = false)
@@ -259,6 +267,9 @@ struct GdbusDBusWrapper : public DBusWrapper
         g_object_unref(Value);
       }
     }
+
+    ProxyImpl(const ProxyImpl&)            = delete; ///< Deleted copy constructor.
+    ProxyImpl& operator=(const ProxyImpl&) = delete; ///< Deleted copy assignment operator.
   };
 
   DEFINE_GS(Proxy, GDBusProxy, )
@@ -907,7 +918,7 @@ struct GdbusDBusWrapper : public DBusWrapper
     }
 
     auto                                  callback = it->second.getCallback;
-    auto                                  iter = create(g_variant_builder_new(G_VARIANT_TYPE_TUPLE), true);
+    auto                                  iter     = create(g_variant_builder_new(G_VARIANT_TYPE_TUPLE), true);
     DBus::DBusServer::CurrentObjectSetter currentObjectSetter(create(connection, false), object_path);
     auto                                  reply = callback(nullptr, iter);
 
@@ -994,7 +1005,7 @@ struct GdbusDBusWrapper : public DBusWrapper
                           std::vector<SignalInfo>&            dscrSignals) override
   {
     std::lock_guard<std::recursive_mutex> lock(GlobalEntries::Get().mutex);
-    auto impl = GlobalEntries::Get().Find(pathName);
+    auto                                  impl = GlobalEntries::Get().Find(pathName);
 
     DBUS_DEBUG("interface %s path %s on bus %s", interfaceName.c_str(), pathName.c_str(), DBus::getConnectionName(connection).c_str());
 
@@ -1070,8 +1081,8 @@ struct GdbusDBusWrapper : public DBusWrapper
 
     impl->interface_infos[interfaceName] = info;
 
-    GError* error = nullptr;
-    guint   id    = 0;
+    GError*                                          error = nullptr;
+    guint                                            id    = 0;
     std::unique_ptr<std::shared_ptr<Implementation>> registration;
 
     if(fallback)
@@ -1079,13 +1090,13 @@ struct GdbusDBusWrapper : public DBusWrapper
       if(!impl->is_subtree_registered)
       {
         registration = std::make_unique<std::shared_ptr<Implementation>>(impl);
-        id                          = g_dbus_connection_register_subtree(impl->connection,
+        id           = g_dbus_connection_register_subtree(impl->connection,
                                                 !pathName.compare("/") ? AtspiPath : pathName.c_str(),
-                                                                         &subtree_vtable,
-                                                                         G_DBUS_SUBTREE_FLAGS_DISPATCH_TO_UNENUMERATED_NODES,
-                                                                         registration.get(),
-                                                                         on_implementation_destroy,
-                                                                         &error);
+                                                          &subtree_vtable,
+                                                          G_DBUS_SUBTREE_FLAGS_DISPATCH_TO_UNENUMERATED_NODES,
+                                                          registration.get(),
+                                                          on_implementation_destroy,
+                                                          &error);
         if(id != 0)
         {
           impl->is_subtree_registered = true;
@@ -1097,13 +1108,13 @@ struct GdbusDBusWrapper : public DBusWrapper
     else
     {
       registration = std::make_unique<std::shared_ptr<Implementation>>(impl);
-      id                           = g_dbus_connection_register_object(impl->connection,
-                                                                       pathName.c_str(),
-                                                                       info,
-                                                                       &interface_vtable,
-                                                                       registration.get(),
-                                                                       on_implementation_destroy,
-                                                                       &error);
+      id           = g_dbus_connection_register_object(impl->connection,
+                                                       pathName.c_str(),
+                                                       info,
+                                                       &interface_vtable,
+                                                       registration.get(),
+                                                       on_implementation_destroy,
+                                                       &error);
       if(id != 0)
       {
         impl->reg_ids[interfaceName] = id;

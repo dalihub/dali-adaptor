@@ -148,6 +148,9 @@ struct Shaping::Plugin
     }
   }
 
+  Plugin(const Plugin&)            = delete; ///< Deleted copy constructor.
+  Plugin& operator=(const Plugin&) = delete; ///< Deleted copy assignment operator.
+
   Length Shape(TextAbstraction::FontClient& fontClient,
                const Character* const       text,
                Length                       numberOfCharacters,

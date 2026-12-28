@@ -76,6 +76,9 @@ struct SyncPool::SharedSyncObject::Impl
     DALI_LOG_INFO(gLogSyncFilter, Debug::Verbose, "SyncPool::SharedSyncObject::~Impl: [%p]\n", this);
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   uint8_t UpdateAge()
   {
     Dali::Mutex::ScopedLock lock(mutex);

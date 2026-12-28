@@ -59,6 +59,9 @@ public:
    */
   ~TriggerEvent();
 
+  TriggerEvent(const TriggerEvent&)            = delete; ///< Deleted copy constructor.
+  TriggerEvent& operator=(const TriggerEvent&) = delete; ///< Deleted copy assignment operator.
+
 public: /// Override TriggerEventInterface
   /**
    * Triggers the event.

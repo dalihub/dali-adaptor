@@ -51,6 +51,9 @@ struct FileDescriptorMonitorEcore::Impl
     delete mCallback;
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   // Data
   int               mFileDescriptor;
   int               mEventsToMonitor; ///< what file descriptor events to monitor

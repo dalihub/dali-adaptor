@@ -45,6 +45,9 @@ public:
    */
   ~KernelTrace() override;
 
+  KernelTrace(const KernelTrace&)            = delete; ///< Deleted copy constructor.
+  KernelTrace& operator=(const KernelTrace&) = delete; ///< Deleted copy assignment operator.
+
   /**
    * @copydoc KernelTracerInterface::KernelTrace()
    */

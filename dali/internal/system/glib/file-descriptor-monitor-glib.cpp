@@ -69,6 +69,9 @@ public:
     delete mCallback;
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   static gboolean PollCallback(int fileDescriptor, GIOCondition events, gpointer userData)
   {
     if(userData)

@@ -89,6 +89,9 @@ struct CallbackData
     delete mRemoveFromContainerFunction;
   }
 
+  CallbackData(const CallbackData&)            = delete; ///< Deleted copy constructor.
+  CallbackData& operator=(const CallbackData&) = delete; ///< Deleted copy assignment operator.
+
   // Data
   CallbackBase* mCallback;                             ///< call back
   CallbackBase* mRemoveFromContainerFunction{nullptr}; ///< Called to remove the callbackdata from the callback container

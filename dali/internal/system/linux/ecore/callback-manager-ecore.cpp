@@ -55,6 +55,9 @@ struct EcoreCallbackData
     delete mRemoveFromContainerFunction;
   }
 
+  EcoreCallbackData(const EcoreCallbackData&)            = delete; ///< Deleted copy constructor.
+  EcoreCallbackData& operator=(const EcoreCallbackData&) = delete; ///< Deleted copy assignment operator.
+
   CallbackBase*       mCallback;                    ///< call back
   CallbackBase*       mRemoveFromContainerFunction; ///< Called to remove the callbackdata from the callback container
   Ecore_Idler*        mIdler;                       ///< ecore idler

@@ -74,6 +74,9 @@ struct TimerLibuv::Impl
     }
   }
 
+  Impl(const Impl&)            = delete; ///< Deleted copy constructor.
+  Impl& operator=(const Impl&) = delete; ///< Deleted copy assignment operator.
+
   bool Running()
   {
     return mRunning;

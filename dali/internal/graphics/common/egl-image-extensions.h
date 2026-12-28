@@ -86,6 +86,9 @@ public: // EGLImageKHR extension support
   void OnDisplayInitialized();
 
 private:
+  EglImageExtensions(const EglImageExtensions&)            = delete; ///< Deleted copy constructor.
+  EglImageExtensions& operator=(const EglImageExtensions&) = delete; ///< Deleted copy assignment operator.
+
   struct Impl;
   Impl* mImpl{nullptr};
 
