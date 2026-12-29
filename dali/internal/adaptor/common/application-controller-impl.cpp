@@ -301,6 +301,10 @@ void ApplicationController::PostTerminate()
 
   UiContext& uiControlImpl = Internal::Adaptor::GetImplementation(mUiContext);
   uiControlImpl.SetDefaultWindow(Dali::Window());
+
+  // Release Launchpad static reference so ApplicationController and registered singletons
+  // (such as AsyncTaskManager) are destroyed when Application tears down, before process exit.
+  gLaunchpadApplicationController.Reset();
 }
 
 void ApplicationController::PreReset()

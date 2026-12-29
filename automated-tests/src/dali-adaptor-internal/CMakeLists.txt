@@ -9,6 +9,7 @@ SET(CAPI_LIB "dali-adaptor-internal")
 
 SET(TC_SOURCES
     utc-Dali-AddOns.cpp
+    utc-Dali-ApplicationController.cpp
     utc-Dali-BmpLoader.cpp
     utc-Dali-CommandLineOptions.cpp
     utc-Dali-CompressedTextures.cpp
@@ -138,6 +139,7 @@ IF(NOT WIN32)
   TARGET_SOURCES(${EXEC_NAME} PRIVATE
     ../../../dali/internal/input/windows/bridge/ime-bridge.cpp
     ../../../dali/internal/input/windows/bridge/input-method-context-impl-bridge.cpp
+    ../dali-adaptor/dali-test-suite-utils/adaptor-test-ecore-x.cpp
   )
 ENDIF()
 TARGET_LINK_LIBRARIES(${EXEC_NAME}
