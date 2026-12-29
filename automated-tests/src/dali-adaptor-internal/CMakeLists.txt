@@ -10,6 +10,7 @@ SET(CAPI_LIB "dali-adaptor-internal")
 SET(TC_SOURCES
     utc-Dali-AddOns.cpp
     utc-Dali-ApplicationController.cpp
+    utc-Dali-AsyncTaskWorker.cpp
     utc-Dali-BmpLoader.cpp
     utc-Dali-CommandLineOptions.cpp
     utc-Dali-CompressedTextures.cpp

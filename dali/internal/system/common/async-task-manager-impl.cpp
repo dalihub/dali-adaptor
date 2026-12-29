@@ -71,7 +71,7 @@ size_t GetNumberOfLowPriorityThreads(size_t defaultValue, size_t maxValue)
 #if defined(DEBUG_ENABLED)
 Debug::Filter* gAsyncTasksManagerLogFilter = Debug::Filter::New(Debug::NoLogging, false, "LOG_ASYNC_TASK_MANAGER");
 
-uint32_t gThreadId = 0u; // Only for debug
+std::atomic<uint32_t> gThreadId{0u}; // Only for debug
 
 #endif
 
@@ -98,8 +98,7 @@ AsyncTaskThread::AsyncTaskThread(AsyncTaskManager& asyncTaskManager)
   mLogFactory(Dali::Adaptor::Get().GetLogFactory()),
   mTraceFactory(Dali::Adaptor::Get().GetTraceFactory()),
   mDestroyThread(false),
-  mIsThreadStarted(false),
-  mIsThreadIdle(true)
+  mIsThreadStarted(false)
 {
 }
 
@@ -108,7 +107,7 @@ AsyncTaskThread::~AsyncTaskThread()
   // Stop the thread
   {
     ConditionalWait::ScopedLock lock(mConditionalWait);
-    mDestroyThread = true;
+    mDestroyThread.store(true);
     mConditionalWait.Notify(lock);
   }
 
@@ -117,33 +116,28 @@ AsyncTaskThread::~AsyncTaskThread()
 
 bool AsyncTaskThread::Request()
 {
+  ConditionalWait::ScopedLock lock(mConditionalWait);
+  if(!mState.Request())
+  {
+    return false;
+  }
+
   if(!mIsThreadStarted)
   {
     Start();
     mIsThreadStarted = true;
   }
-
+  else
   {
-    // Lock while adding task to the queue
-    ConditionalWait::ScopedLock lock(mConditionalWait);
-
-    if(mIsThreadIdle)
-    {
-      mIsThreadIdle = false;
-
-      // wake up the thread
-      mConditionalWait.Notify(lock);
-      return true;
-    }
+    mConditionalWait.Notify(lock);
   }
-
-  return false;
+  return true;
 }
 
 void AsyncTaskThread::Run()
 {
 #if defined(DEBUG_ENABLED)
-  uint32_t threadId = gThreadId++;
+  uint32_t threadId = gThreadId.fetch_add(1u, std::memory_order_relaxed);
   {
     char temp[100];
     snprintf(temp, 100, "AsyncTaskThread[%u]", threadId);
@@ -155,15 +149,14 @@ void AsyncTaskThread::Run()
   mLogFactory.InstallLogFunction();
   mTraceFactory.InstallTraceFunction();
 
-  while(!mDestroyThread)
+  while(!mDestroyThread.load())
   {
     AsyncTaskPtr task = mAsyncTaskManager.PopNextTaskToProcess();
     if(!task)
     {
       ConditionalWait::ScopedLock lock(mConditionalWait);
-      if(!mDestroyThread)
+      if(!mDestroyThread.load() && mState.PrepareToWait())
       {
-        mIsThreadIdle = true;
         DALI_LOG_INFO(gAsyncTasksManagerLogFilter, Debug::General, "Thread[%u] wait\n", threadId);
         mConditionalWait.Wait(lock);
         DALI_LOG_INFO(gAsyncTasksManagerLogFilter, Debug::General, "Thread[%u] awake\n", threadId);
@@ -174,7 +167,7 @@ void AsyncTaskThread::Run()
       DALI_LOG_INFO(gAsyncTasksManagerLogFilter, Debug::General, "Thread[%u] Process task [%p][%s]\n", threadId, task.Get(), GetTaskName(task));
       task->Process();
       DALI_LOG_INFO(gAsyncTasksManagerLogFilter, Debug::General, "Thread[%u] Complete task [%p][%s]\n", threadId, task.Get(), GetTaskName(task));
-      if(!mDestroyThread)
+      if(!mDestroyThread.load())
       {
         mAsyncTaskManager.CompleteTask(std::move(task));
       }
@@ -677,7 +670,7 @@ AsyncTaskManager::~AsyncTaskManager()
     }
   }
 
-  if(mProcessorRegistered && Dali::Adaptor::IsAvailable())
+  if(Dali::Adaptor::IsAvailable() && mProcessorRegistered)
   {
     mProcessorRegistered = false;
     Dali::Adaptor::Get().UnregisterProcessor(*this);
@@ -1078,7 +1071,7 @@ AsyncTaskPtr AsyncTaskManager::PopNextCompletedTask()
 
 void AsyncTaskManager::RegisterProcessor()
 {
-  if(!mProcessorRegistered && Dali::Adaptor::IsAvailable())
+  if(Dali::Adaptor::IsAvailable() && !mProcessorRegistered)
   {
     Dali::Adaptor::Get().RegisterProcessor(*this);
     mProcessorRegistered = true;
@@ -1087,7 +1080,7 @@ void AsyncTaskManager::RegisterProcessor()
 
 void AsyncTaskManager::UnregisterProcessor()
 {
-  if(mProcessorRegistered && Dali::Adaptor::IsAvailable())
+  if(Dali::Adaptor::IsAvailable() && mProcessorRegistered)
   {
     DALI_LOG_INFO(gAsyncTasksManagerLogFilter, Debug::Verbose, "UnregisterProcessor begin\n");
     // Keep processor at least 1 task exist.
