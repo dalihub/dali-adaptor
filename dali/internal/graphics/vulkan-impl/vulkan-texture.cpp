@@ -19,6 +19,7 @@
 
 // EXTERNAL HEADERS
 #include <dali/public-api/common/dali-utility.h>
+#include <dali/public-api/common/type-traits.h>
 
 // INTERNAL HEADERS
 #include <dali/devel-api/adaptor-framework/native-image-queue.h>

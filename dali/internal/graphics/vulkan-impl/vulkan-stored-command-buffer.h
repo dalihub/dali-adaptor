@@ -21,6 +21,7 @@
 #include <dali/graphics-api/graphics-command-buffer.h>
 #include <dali/graphics-api/graphics-types.h>
 #include <dali/internal/graphics/vulkan-impl/vulkan-types.h>
+#include <dali/public-api/common/type-traits.h>
 #include <cstdint>
 
 namespace DALI_NAMESPACE::Graphics::Vulkan

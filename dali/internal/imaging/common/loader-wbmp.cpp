@@ -20,6 +20,7 @@
 
 // EXTERNAL INCLUDES
 #include <dali/public-api/common/dali-utility.h>
+#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/images/pixel-buffer.h>
 #include <cstdio>
 #include <cstdlib>

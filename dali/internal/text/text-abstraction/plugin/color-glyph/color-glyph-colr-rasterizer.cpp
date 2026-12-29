@@ -26,6 +26,8 @@
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-paint-graph.h>
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-rasterizer.h>
 
+#include <dali/public-api/common/type-traits.h>
+
 // =====================================================================
 // When DALI_ENABLE_COLR_V1_RENDERER == 0: stubs only
 // No ThorVG or FreeType COLRv1 headers are included.

@@ -23,6 +23,7 @@
 #include <dali/devel-api/object/type-registry.h>
 #include <dali/integration-api/debug.h>
 #include <dali/integration-api/locale-numeric-guard.h>
+#include <dali/public-api/common/type-traits.h>
 
 #ifndef THORVG_SUPPORT
 // INTERNAL INCLUDES

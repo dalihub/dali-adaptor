@@ -28,6 +28,8 @@
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-gradient.h>
 #include <dali/internal/text/text-abstraction/plugin/color-glyph/color-glyph-colr-outline.h>
 
+#include <dali/public-api/common/type-traits.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
