@@ -161,8 +161,10 @@ struct DBusWrapper
 
   struct CallId
   {
+    unsigned int id = ++LastId;
+
+  private:
     static std::atomic<unsigned int> LastId;
-    unsigned int                     id = ++LastId;
   };
   struct MethodInfo
   {
@@ -194,8 +196,8 @@ struct DBusWrapper
     {
     }
   };
-  virtual void        add_interface_impl(bool fallback, const std::string& pathName, const ConnectionPtr& connection, std::vector<std::function<void()>>& destructors, const std::string& interfaceName, std::vector<MethodInfo>& dscrMethods, std::vector<PropertyInfo>& dscrProperties, std::vector<SignalInfo>& dscrSignals) = 0;
-  virtual void        add_property_changed_event_listener_impl(const ProxyPtr& proxy, const std::string& interface, const std::string& name, std::function<void(const void*)> cb)                                                                                                                                               = 0;
+  virtual void add_interface_impl(bool fallback, const std::string& pathName, const ConnectionPtr& connection, std::vector<std::function<void()>>& destructors, const std::string& interfaceName, std::vector<MethodInfo>& dscrMethods, std::vector<PropertyInfo>& dscrProperties, std::vector<SignalInfo>& dscrSignals) = 0;
+  virtual void add_property_changed_event_listener_impl(const ProxyPtr& proxy, const std::string& interface, const std::string& name, std::function<void(const void*)> cb)                                                                                                                                               = 0;
 
   // Backends with an initial/recovery property monitor do not need a separate
   // initial Get. Other backends keep the explicit read-and-listen behavior.
@@ -203,7 +205,7 @@ struct DBusWrapper
   {
     return false;
   }
-  virtual bool        get_from_value_impl(const void* v, void* dst)                                                                                                                                                                                                                                                             = 0;
+  virtual bool        get_from_value_impl(const void* v, void* dst) = 0;
   static DBusWrapper* Installed();
   static void         Install(std::unique_ptr<DBusWrapper>);
 
@@ -1471,9 +1473,10 @@ struct signature<std::pair<A, B>> : signature_helper<signature<std::pair<A, B>>>
    */
   static void set(const DBusWrapper::MessageIterPtr& iter, const std::pair<A, B>& ab, bool dictionary = false)
   {
-    if (dictionary) {
+    if(dictionary)
+    {
       // Case of std::pair<key, value>.
-      if constexpr (std::is_same_v<A, std::string> && std::is_same_v<B, std::string>)
+      if constexpr(std::is_same_v<A, std::string> && std::is_same_v<B, std::string>)
       {
         DBUS_W->dbus_message_iter_arguments_append_impl(iter, ab.first, ab.second);
       }
@@ -2213,7 +2216,7 @@ public:
     template<typename... ARGS>
     void asyncCall(std::function<void(RetType)> callback, const ARGS&... args)
     {
-      if (!connectionInfo) return;
+      if(!connectionInfo) return;
       detail::CallId callId;
       detail::displayDebugCallInfo(callId, funcName, info, connectionInfo->interfaceName);
       detail::asyncCall<RetType>(callId, connectionState, false, funcName, std::move(callback), args...);
@@ -2262,7 +2265,7 @@ public:
      */
     void asyncGet(std::function<void(RetType)> callback)
     {
-      if (!connectionInfo) return;
+      if(!connectionInfo) return;
       detail::CallId callId;
       detail::displayDebugCallInfoProperty(callId, "Get", info, connectionInfo->interfaceName, propName);
       auto cc = [callback](VariantRetType reply)
@@ -2298,7 +2301,7 @@ public:
      */
     void asyncSet(std::function<void(ValueOrError<void>)> callback, const T& r)
     {
-      if (!connectionInfo) return;
+      if(!connectionInfo) return;
       detail::CallId callId;
       detail::displayDebugCallInfoProperty(callId, "Set", info, connectionInfo->interfaceName, propName);
       DbusVariant<T> variantValue{std::move(r)};

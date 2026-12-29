@@ -39,8 +39,6 @@ struct TizenPlatformAbstraction::TimerCallback : ConnectionTracker
   std::unique_ptr<CallbackBase> mCallback;
   const uint32_t                mIdNumber;
 
-  static uint32_t sNextTimerId;
-
   TimerCallback(TizenPlatformAbstraction* owner, CallbackBase* callback, uint32_t ms)
   : mTimer(Dali::Timer::New(ms)),
     mOwner(owner),
@@ -59,6 +57,9 @@ struct TizenPlatformAbstraction::TimerCallback : ConnectionTracker
     mOwner->RunTimerFunction(*this);
     return false;
   }
+
+private:
+  static uint32_t sNextTimerId;
 };
 
 uint32_t TizenPlatformAbstraction::TimerCallback::sNextTimerId = 0;
