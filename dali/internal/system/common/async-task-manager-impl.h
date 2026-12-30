@@ -29,6 +29,8 @@
 #include <dali/integration-api/processor-interface.h>
 #include <dali/public-api/common/intrusive-ptr.h>
 #include <dali/public-api/object/base-object.h>
+#include <atomic>
+#include <cstdint>
 #include <memory>
 
 // INTERNAL INCLUDES
@@ -43,30 +45,84 @@ namespace Adaptor
 class AsyncTaskManager;
 
 /**
- * The worker thread for async process
+ * @brief Tracks requests between the worker's last queue check and its wait.
+ * @note The worker and requesters access this state under the same ConditionalWait lock.
+ */
+class AsyncTaskThreadState
+{
+public:
+  /**
+   * @brief Initializes the worker as idle before its first request.
+   */
+  AsyncTaskThreadState() = default;
+
+  /**
+   * @brief Destroys the state after the worker has stopped.
+   */
+  ~AsyncTaskThreadState() = default;
+
+  AsyncTaskThreadState(const AsyncTaskThreadState&)            = delete;
+  AsyncTaskThreadState& operator=(const AsyncTaskThreadState&) = delete;
+
+  /**
+   * @brief Records a request even if the worker has not started waiting yet.
+   * @return True if the worker was idle, false if another worker should also be tried.
+   */
+  bool Request()
+  {
+    const bool wasIdle = mState == State::IDLE;
+    mState             = wasIdle ? State::RUNNING : State::REQUESTED;
+    return wasIdle;
+  }
+
+  /**
+   * @brief Consumes pending requests after an unsuccessful queue check.
+   * @return True if the worker can wait, false if it must check the queue again.
+   */
+  bool PrepareToWait()
+  {
+    const bool canWait = mState != State::REQUESTED;
+    mState             = canWait ? State::IDLE : State::RUNNING;
+    return canWait;
+  }
+
+private:
+  enum class State : uint8_t
+  {
+    IDLE,
+    RUNNING,
+    REQUESTED
+  };
+
+  State mState{State::IDLE};
+};
+
+/**
+ * @brief Processes asynchronous tasks on a worker thread.
  */
 class AsyncTaskThread : public Thread
 {
 public:
   /**
-   * Constructor.
+   * @brief Creates a worker for the task manager.
+   * @param[in] asyncTaskManager The manager that supplies tasks to the worker.
    */
-  AsyncTaskThread(AsyncTaskManager& asyncTaskManager);
+  explicit AsyncTaskThread(AsyncTaskManager& asyncTaskManager);
 
   /**
-   * Destructor.
+   * @brief Stops the worker and waits for it to exit.
    */
   ~AsyncTaskThread() override;
 
   /**
-   * @brief Request the thread to process the task.
-   * @return True if the request is successed, otherwise false.
+   * @brief Starts or wakes this worker, remembering requests received while busy.
+   * @return True if the worker was idle, false if another worker should also be tried.
    */
   bool Request();
 
 protected:
   /**
-   * The entry function of the worker thread.
+   * @brief Processes tasks until shutdown and waits when no task is runnable.
    */
   void Run() override;
 
@@ -82,9 +138,9 @@ private:
   AsyncTaskManager&                  mAsyncTaskManager;
   const Dali::LogFactoryInterface&   mLogFactory;   ///< The log factory
   const Dali::TraceFactoryInterface& mTraceFactory; ///< The trace factory
-  bool                               mDestroyThread;
+  std::atomic<bool>                  mDestroyThread;
   bool                               mIsThreadStarted;
-  bool                               mIsThreadIdle;
+  AsyncTaskThreadState               mState; ///< Protected by mConditionalWait.
 };
 
 /**
@@ -148,12 +204,12 @@ public:
   AsyncTaskPtr PopNextCompletedTask();
 
   /**
-   * @brief Register processor if we don't registered before.
+   * @brief Registers the processor on the event thread if needed.
    */
   void RegisterProcessor();
 
   /**
-   * @brief Unregister a previously registered processor
+   * @brief Unregisters the processor on the event thread when no tasks are waiting, running or completed.
    */
   void UnregisterProcessor();
 
@@ -185,7 +241,7 @@ protected:
   AsyncTaskManager();
 
   /**
-   * Destructor.
+   * @brief Joins the workers before releasing the queue storage.
    */
   ~AsyncTaskManager() override;
 
