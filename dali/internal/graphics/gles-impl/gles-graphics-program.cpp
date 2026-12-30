@@ -19,6 +19,7 @@
 
 // EXTERNAL HEADERS
 #include <dali/public-api/common/dali-utility.h>
+#include <dali/public-api/common/type-traits.h>
 #if defined(DALI_PROFILE_WINDOWS)
 #include <process.h>
 #else

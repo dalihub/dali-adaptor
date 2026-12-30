@@ -21,6 +21,7 @@
 // EXTERNAL INCLUDES
 #include <dali/integration-api/debug.h>
 #include <dali/internal/vector-animation/common/vector-animation-renderer-event-manager.h>
+#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/rendering/texture-set.h>
 #include <chrono>
 #include <cstring>

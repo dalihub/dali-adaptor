@@ -32,6 +32,7 @@
 #include <memory>
 #include <utility>
 
+#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/images/pixel-buffer.h>
 #include <dali/public-api/object/property-array.h>
 #include <dali/public-api/object/property-map.h>

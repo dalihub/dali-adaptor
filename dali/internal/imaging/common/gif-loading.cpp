@@ -22,6 +22,7 @@
 
 // EXTERNAL INCLUDES
 #include <dali/public-api/common/dali-utility.h>
+#include <dali/public-api/common/type-traits.h>
 #include <fcntl.h>
 #include <gif_lib.h>
 #include <sys/stat.h>

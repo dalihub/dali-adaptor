@@ -24,6 +24,7 @@
 #include <dali/integration-api/trace.h>
 #include <dali/public-api/common/dali-utility.h>
 #include <dali/public-api/common/dali-vector.h>
+#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/math/vector2.h>
 #include <stddef.h>
 #include <third-party/resampler/resampler.h>
@@ -1411,7 +1412,7 @@ inline void AverageScanlinesWithMultipleComponents(
     auto outScanlinePadding = (reinterpret_cast<std::ptrdiff_t>(outputScanline) & (sizeof(std::uint64_t) - 1));
     if((scanline1Padding == scanline2Padding) && (scanline1Padding == outScanlinePadding))
     {
-      const auto padding = (sizeof(std::uint64_t) - scanline1Padding) & (sizeof(std::uint64_t) - 1);
+      const uint32_t padding = static_cast<uint32_t>((sizeof(std::uint64_t) - scanline1Padding) & (sizeof(std::uint64_t) - 1));
 
       // Prepadding range calculate
       for(std::uint32_t i = 0; i < padding; ++i)
@@ -1426,7 +1427,7 @@ inline void AverageScanlinesWithMultipleComponents(
       const std::uint64_t* const scanline28Step = reinterpret_cast<const std::uint64_t* const>(scanline2 + padding);
       std::uint64_t* const       output8step    = reinterpret_cast<std::uint64_t* const>(outputScanline + padding);
 
-      const std::uint32_t totalStepCount = (totalComponentCount) >> 3;
+      const std::uint32_t totalStepCount = (totalComponentCount - padding) >> 3;
       component                          = static_cast<uint32_t>((totalStepCount << 3) + padding);
 
       // and for each step, calculate average of 8 bytes.
@@ -1440,7 +1441,7 @@ inline void AverageScanlinesWithMultipleComponents(
     else if(((scanline1Padding & (sizeof(std::uint32_t) - 1)) == (scanline2Padding & (sizeof(std::uint32_t) - 1))) &&
             ((scanline1Padding & (sizeof(std::uint32_t) - 1)) == (outScanlinePadding & (sizeof(std::uint32_t) - 1))))
     {
-      const auto padding = (sizeof(std::uint64_t) - scanline1Padding) & (sizeof(std::uint32_t) - 1);
+      const uint32_t padding = static_cast<uint32_t>((sizeof(std::uint64_t) - scanline1Padding) & (sizeof(std::uint32_t) - 1));
 
       // Prepadding range calculate
       for(std::uint32_t i = 0; i < padding; ++i)
@@ -1455,7 +1456,7 @@ inline void AverageScanlinesWithMultipleComponents(
       const std::uint32_t* const scanline24Step = reinterpret_cast<const std::uint32_t* const>(scanline2 + padding);
       std::uint32_t* const       output4step    = reinterpret_cast<std::uint32_t* const>(outputScanline + padding);
 
-      const std::uint32_t totalStepCount = (totalComponentCount) >> 2;
+      const std::uint32_t totalStepCount = (totalComponentCount - padding) >> 2;
       component                          = static_cast<uint32_t>((totalStepCount << 2) + padding);
 
       // and for each step, calculate average of 4 bytes.

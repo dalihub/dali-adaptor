@@ -22,6 +22,7 @@
 #include <dali/devel-api/adaptor-framework/native-image-queue.h>
 #include <dali/integration-api/debug.h>
 #include <dali/internal/vector-animation/common/vector-animation-renderer-event-manager.h>
+#include <dali/public-api/common/type-traits.h>
 #include <dali/public-api/rendering/texture-set.h>
 
 namespace DALI_NAMESPACE

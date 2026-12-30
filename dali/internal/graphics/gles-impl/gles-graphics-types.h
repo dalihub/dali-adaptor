@@ -5,6 +5,7 @@
 #include <dali/graphics-api/graphics-types.h>
 #include <dali/integration-api/gl-abstraction.h>
 #include <dali/integration-api/gl-defines.h>
+#include <dali/public-api/common/type-traits.h>
 
 namespace DALI_NAMESPACE::Graphics::GLES
 {

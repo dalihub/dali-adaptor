@@ -265,8 +265,6 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
   auto_png    autoPng(png, info);
 
   unsigned int width, height;
-  unsigned int bpp   = 0; // bytes per pixel
-  bool         valid = false;
 
   // Load info from the header
   if(DALI_UNLIKELY(!LoadPngHeader(input.file, width, height, png, info)))
@@ -279,6 +277,8 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
     DALI_LOG_ERROR("error while preparing PNG imag\n");
     return false;
   }
+
+  bool valid = false;
 
   Pixel::Format pixelFormat = Pixel::RGBA8888;
 
@@ -407,7 +407,7 @@ bool LoadBitmapFromPng(const Dali::ImageLoader::Input& input, Dali::PixelBuffer&
   }
 
   // bytes per pixel
-  bpp = Pixel::GetBytesPerPixel(pixelFormat);
+  uint32_t bpp = Pixel::GetBytesPerPixel(pixelFormat);
 
   png_read_update_info(png, info);
 
